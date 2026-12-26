@@ -225,30 +225,32 @@ def seen_by(user):
     return {"$or": [f, {"branch_ids": {"$exists": False}}]} if f else {}
 
 
+async def owners_waiting(month, user=None):
+    """Ids of the owners with money or costs waiting up to the end of a month, in the person's branches."""
+    upto, mine = min(month_end(month), today_str()), branch_filter(user) if user else {}
+    paid = {**WAITING, "reversed": {"$ne": True}, "date": {"$lte": upto}, **mine}
+    done, rent, bills, costs, stays, work = await asyncio.gather(
+        db.owner_statements.distinct("owner_id", {"month": {"$gte": month}}),
+        db.rent_payments.distinct("owner_id", paid),
+        db.charge_payments.distinct("owner_id", {**paid, "payee": "owner", "mode": "collect"}),
+        db.expenses.distinct("owner_id", {**paid, "paid_from": "owner_funds"}),
+        db.bookings.distinct("owner_id", {"settled": True, **WAITING, "owner_payout": {"$ne": 0}, "settled_on": {"$lte": upto}, **mine}),
+        db.work_orders.distinct("property_id", {"charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING, "actual_cost": {"$gt": 0},
+                                                "completed_on": {"$lte": upto}, **mine}))
+    repairs = await db.properties.distinct("owner_id", {"id": {"$in": work}}) if work else []
+    return list(({*rent, *bills, *costs, *stays, *repairs} - {None}) - set(done))
+
+
 async def owners_to_settle(month, user=None):
     """Every owner with money or costs waiting up to the end of a month, for closing a month in one go."""
-    upto = min(month_end(month), today_str())
-    done = {s["owner_id"] async for s in db.owner_statements.find({"month": {"$gte": month}}, {"_id": 0, "owner_id": 1})}
-    ids = set()
-    paid = {**WAITING, "reversed": {"$ne": True}, "date": {"$lte": upto}}
-    ids |= set(await db.rent_payments.distinct("owner_id", paid))
-    ids |= set(await db.charge_payments.distinct("owner_id", {**paid, "payee": "owner", "mode": "collect"}))
-    ids |= set(await db.expenses.distinct("owner_id", {**paid, "paid_from": "owner_funds"}))
-    ids |= set(await db.bookings.distinct("owner_id", {"settled": True, **WAITING, "owner_payout": {"$ne": 0}, "settled_on": {"$lte": upto}}))
-    work = await db.work_orders.distinct("property_id", {"charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING, "actual_cost": {"$gt": 0},
-                                                         "completed_on": {"$lte": upto}})
-    ids |= set(await db.properties.distinct("owner_id", {"id": {"$in": work}}))
-    want = [i for i in ids if i and i not in done]
+    upto, want = min(month_end(month), today_str()), await owners_waiting(month, user)
     owners, lines, carry = await asyncio.gather(
         db.owners.find({"id": {"$in": want}}, {"_id": 0, "id": 1, "code": 1, "name": 1, "phone": 1}).to_list(20000),
         waiting_by_owner(want, upto),
         db.owner_statements.find({"owner_id": {"$in": want}, "payout_status": "carried_forward", "carried_to": None},
                                  {"_id": 0, "owner_id": 1, "net_payable": 1}).sort("month", 1).to_list(20000))
     brought = {c["owner_id"]: c["net_payable"] for c in carry}
-    mine = branch_filter(user).get("branch_id") if user else None
-    mine = set(mine["$in"]) if isinstance(mine, dict) else {mine} if mine else None
-    rows = [{**o, "items": len(lines[o["id"]]), **totals(lines[o["id"]], brought.get(o["id"], 0.0))} for o in owners
-            if lines[o["id"]] and (mine is None or any(x.get("branch_id") in mine for x in lines[o["id"]]))]
+    rows = [{**o, "items": len(lines[o["id"]]), **totals(lines[o["id"]], brought.get(o["id"], 0.0))} for o in owners if lines[o["id"]]]
     return sorted(rows, key=lambda r: -r["net_payable"])
 
 

@@ -4,7 +4,7 @@ import asyncio
 from datetime import timedelta
 
 from app.core.access import branch_filter, can, is_scoped, scope
-from app.core.clock import add_month, ist_now_str, now_iso, today_ist, today_str
+from app.core.clock import add_month, ist_day, ist_now_str, now_iso, today_ist, today_str
 from app.core.db import db
 from app.documents.pdf import inr
 from app.domain.leads import OPEN_STAGES
@@ -13,7 +13,7 @@ from app.domain.tickets import ACTIVE as OPEN_TICKETS
 from app.services.approvals import KINDS
 from app.services.bills import OPEN as OPEN_BILLS
 from app.services.invoices import OPEN as OPEN_INVOICES
-from app.services.statements import owners_to_settle, seen_by
+from app.services.statements import owners_waiting, seen_by
 
 SHOW = 5
 
@@ -36,7 +36,7 @@ def _entries(user):
 
     if edit("leads"):
         mine = {"deleted": {"$ne": True}, **scope(user, "leads"), "stage": {"$in": OPEN_STAGES}}
-        lead = lambda x: {"title": x["name"], "sub": (x.get("requirements") or x.get("interest") or "")[:80], "when": _when(x.get("next_follow_up") or x["created_at"][:10]), "link": f"/erp/leads/{x['id']}"}  # noqa: E731
+        lead = lambda x: {"title": x["name"], "sub": (x.get("requirements") or x.get("interest") or "")[:80], "when": _when(x.get("next_follow_up") or ist_day(x["created_at"])), "link": f"/erp/leads/{x['id']}"}  # noqa: E731
         fields = ("id", "name", "requirements", "interest", "next_follow_up", "created_at")
         add("follow_ups", "Follow-ups due", True, "/erp/leads?overdue=1", "leads", {**mine, "next_follow_up": {"$ne": None, "$lte": f"{today}T23:59"}}, ("next_follow_up", 1), fields, lead)
         if is_scoped(user, "leads"):
@@ -69,7 +69,7 @@ def _entries(user):
             ("id", "owner_name", "month", "net_payable"), lambda x: {"title": f"{x['owner_name']} · {inr(x['net_payable'])}", "sub": "Statement ready", "when": x["month"], "link": "/erp/statements?tab=to-pay"})
     if edit("maintenance"):
         mine, at = scope(user, "maintenance"), now_iso()
-        ticket = lambda x: {"title": x["title"], "sub": f"{x['code']} · {x.get('property_title') or (x.get('raised_by') or {}).get('name') or ''}", "when": x["created_at"][:10], "link": f"/erp/tickets/{x['id']}"}  # noqa: E731
+        ticket = lambda x: {"title": x["title"], "sub": f"{x['code']} · {x.get('property_title') or (x.get('raised_by') or {}).get('name') or ''}", "when": ist_day(x["created_at"]), "link": f"/erp/tickets/{x['id']}"}  # noqa: E731
         fields = ("id", "code", "title", "property_title", "raised_by", "created_at")
         add("requests_new", "Requests waiting for a first reply", True, "/erp/tickets?status=unanswered", "tickets",
             {**mine, "status": {"$in": OPEN_TICKETS}, "first_response_at": None}, ("created_at", 1), fields, ticket)
@@ -118,7 +118,7 @@ def _entries(user):
     decides = [k for k, (module, right, _) in KINDS.items() if can(user, module, right)]
     if decides:
         add("approvals", "Waiting for your approval", True, "/erp/approvals", "approvals", {"status": "pending", "kind": {"$in": decides}, "requested_by": {"$ne": user["id"]}}, ("created_at", 1),
-            ("id", "summary", "requested_by_name", "created_at"), lambda x: {"title": x["summary"], "sub": f"Asked by {x['requested_by_name']}", "when": x["created_at"][:10], "link": "/erp/approvals"})
+            ("id", "summary", "requested_by_name", "created_at"), lambda x: {"title": x["summary"], "sub": f"Asked by {x['requested_by_name']}", "when": ist_day(x["created_at"]), "link": "/erp/approvals"})
     return out
 
 
@@ -127,7 +127,7 @@ async def _month_to_close(user):
     if not can(user, "leases", "w"):
         return None
     month = add_month(today_str()[:7], -1)
-    n = len(await owners_to_settle(month, user))
+    n = len(await owners_waiting(month, user))
     return {"key": "statements_to_settle", "title": f"Owner statements to make for {month}", "count": n, "urgent": False,
             "link": f"/erp/statements?tab=to-settle&month={month}", "items": []} if n else None
 

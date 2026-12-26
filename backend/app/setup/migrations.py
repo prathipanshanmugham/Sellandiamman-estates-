@@ -3,6 +3,8 @@ run again without harm if the server stopped half-way."""
 import base64
 import re
 
+from pymongo import UpdateOne
+
 from app.core.clock import ist_day, now_iso
 from app.core.config import UPLOAD_DIR, logger
 from app.core.db import db
@@ -21,6 +23,31 @@ from app.services.statements import tag_settled_before
 from app.setup.core import BRANCHES, seed_locations
 
 EMPTY = {"$in": [None]}  # not there, or empty
+
+
+class Changes:
+    """Collects changes to records and sends them a thousand at a time; one by one, a large database would take minutes."""
+
+    def __init__(self, coll):
+        self.coll, self.waiting, self.n = db[coll], [], 0
+
+    async def set(self, rid, fields):
+        self.waiting.append(UpdateOne({"id": rid}, {"$set": fields}))
+        self.n += 1
+        if len(self.waiting) >= 1000:
+            await self.send()
+
+    async def send(self):
+        if self.waiting:
+            await self.coll.bulk_write(self.waiting, ordered=False)
+            self.waiting = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, failed, *_):
+        if not failed:
+            await self.send()
 
 
 async def once(key, fn):
@@ -83,28 +110,23 @@ def _phone(v):
 
 async def _days():
     """Days in India, next to the moments that were stored before."""
-    n = 0
-    async for e in db.ledger_entries.find({"day": EMPTY}, {"_id": 0, "id": 1, "posted_at": 1}):
-        await db.ledger_entries.update_one({"id": e["id"]}, {"$set": {"day": ist_day(e["posted_at"])}})
-        n += 1
     vendors = {v["id"]: v["name"] async for v in db.vendors.find({}, {"_id": 0, "id": 1, "name": 1})}
-    async for w in db.work_orders.find({"$or": [{"completed_at": {"$ne": None}, "completed_on": EMPTY}, {"vendor_id": {"$ne": None}, "vendor_name": EMPTY}]}, {"_id": 0, "history": 0}):
-        await db.work_orders.update_one({"id": w["id"]}, {"$set": {"completed_on": ist_day(w.get("completed_on") or w.get("completed_at")), "vendor_name": vendors.get(w.get("vendor_id"))}})
-        n += 1
-    async for d in db.deals.find({"closed_at": {"$ne": None}, "closed_on": EMPTY}, {"_id": 0, "id": 1, "closed_at": 1}):
-        await db.deals.update_one({"id": d["id"]}, {"$set": {"closed_on": ist_day(d["closed_at"])}})
-        n += 1
-    async for ld in db.leads.find({"last_enquiry_at": EMPTY}, {"_id": 0, "id": 1, "stage": 1, "created_at": 1, "updated_at": 1, "closed_at": 1, "property_id": 1}):
-        done = ld["stage"] in ("won", "lost")
-        await db.leads.update_one({"id": ld["id"]}, {"$set": {
-            "last_enquiry_at": ld["created_at"], "closed_at": ld.get("closed_at") or (ld.get("updated_at") or ld["created_at"] if done else None),
-            "property_ids": [ld["property_id"]] if ld.get("property_id") else []}})
-        n += 1
-    async for b in db.bookings.find({"settled": True, "settled_on": EMPTY}, {"_id": 0, "id": 1, "settled_at": 1, "check_out": 1, "owner_payout": 1}):
-        await db.bookings.update_one({"id": b["id"]}, {"$set": {"settled_on": ist_day(b.get("settled_at")) or b["check_out"], "statement_id": None,
-                                                                "payout_status": "in_next_statement" if b.get("owner_payout") else "none"}})
-        n += 1
-    return n
+    async with Changes("ledger_entries") as ledger, Changes("work_orders") as jobs, Changes("deals") as deals, Changes("leads") as leads, Changes("bookings") as stays:
+        async for e in db.ledger_entries.find({"day": EMPTY}, {"_id": 0, "id": 1, "posted_at": 1}):
+            await ledger.set(e["id"], {"day": ist_day(e["posted_at"])})
+        async for w in db.work_orders.find({"$or": [{"completed_at": {"$ne": None}, "completed_on": EMPTY}, {"vendor_id": {"$ne": None}, "vendor_name": EMPTY}]},
+                                           {"_id": 0, "history": 0}):
+            await jobs.set(w["id"], {"completed_on": ist_day(w.get("completed_on") or w.get("completed_at")), "vendor_name": vendors.get(w.get("vendor_id"))})
+        async for d in db.deals.find({"closed_at": {"$ne": None}, "closed_on": EMPTY}, {"_id": 0, "id": 1, "closed_at": 1}):
+            await deals.set(d["id"], {"closed_on": ist_day(d["closed_at"])})
+        async for ld in db.leads.find({"last_enquiry_at": EMPTY}, {"_id": 0, "id": 1, "stage": 1, "created_at": 1, "updated_at": 1, "closed_at": 1, "property_id": 1}):
+            done = ld["stage"] in ("won", "lost")
+            await leads.set(ld["id"], {"last_enquiry_at": ld["created_at"], "closed_at": ld.get("closed_at") or (ld.get("updated_at") or ld["created_at"] if done else None),
+                                       "property_ids": [ld["property_id"]] if ld.get("property_id") else []})
+        async for b in db.bookings.find({"settled": True, "settled_on": EMPTY}, {"_id": 0, "id": 1, "settled_at": 1, "check_out": 1, "owner_payout": 1}):
+            await stays.set(b["id"], {"settled_on": ist_day(b.get("settled_at")) or b["check_out"], "statement_id": None,
+                                      "payout_status": "in_next_statement" if b.get("owner_payout") else "none"})
+    return sum(c.n for c in (ledger, jobs, deals, leads, stays))
 
 
 async def _leases():
@@ -121,14 +143,16 @@ async def _leases():
         if not x.get("terms"):
             upd["terms"] = []
         await db.leases.update_one({"id": x["id"]}, {"$set": upd})
-        by_id[x["id"]] = {"lease_code": x["code"], "tenant_name": x["tenant_name"], "branch_id": x.get("branch_id"), "property_title": x.get("property_title")}
+        by_id[x["id"]] = {"lease_code": x["code"], "tenant_name": x["tenant_name"], "branch_id": x.get("branch_id")}
         n += 1
     for coll in ("rent_payments", "charge_payments", "payment_notices", "lease_charges"):
-        async for p in db[coll].find({"$or": [{"tenant_name": EMPTY}, {"branch_id": EMPTY}, {"lease_code": EMPTY}]}, {"_id": 0, "id": 1, "lease_id": 1, "tenant_name": 1, "branch_id": 1, "lease_code": 1}):
-            info = {k: v for k, v in (by_id.get(p.get("lease_id")) or {}).items() if v and not p.get(k) and k != "property_title"}
-            if info:
-                await db[coll].update_one({"id": p["id"]}, {"$set": info})
-                n += 1
+        async with Changes(coll) as rows:
+            async for p in db[coll].find({"$or": [{"tenant_name": EMPTY}, {"branch_id": EMPTY}, {"lease_code": EMPTY}]},
+                                         {"_id": 0, "id": 1, "lease_id": 1, "tenant_name": 1, "branch_id": 1, "lease_code": 1}):
+                info = {k: v for k, v in (by_id.get(p.get("lease_id")) or {}).items() if v and not p.get(k)}
+                if info:
+                    await rows.set(p["id"], info)
+        n += rows.n
     return n
 
 
@@ -168,31 +192,34 @@ async def _people():
     n = 0
     by_phone = {c["phone"]: c["id"] async for c in db.customers.find({"phone": {"$ne": None}, "merged_into": None}, {"_id": 0, "id": 1, "phone": 1})}
     of_lead = {x["id"]: x.get("customer_id") async for x in db.leads.find({}, {"_id": 0, "id": 1, "customer_id": 1})}
-    async for d in db.deals.find({"customer_id": EMPTY}, {"_id": 0, "id": 1, "lead_id": 1, "buyer_phone": 1}):
-        phone = _phone(d.get("buyer_phone"))
-        await db.deals.update_one({"id": d["id"]}, {"$set": {"buyer_phone": phone, "customer_id": of_lead.get(d.get("lead_id")) or by_phone.get(phone)}})
-        n += 1
+    async with Changes("deals") as deals:
+        async for d in db.deals.find({"customer_id": EMPTY}, {"_id": 0, "id": 1, "lead_id": 1, "buyer_phone": 1}):
+            phone = _phone(d.get("buyer_phone"))
+            await deals.set(d["id"], {"buyer_phone": phone, "customer_id": of_lead.get(d.get("lead_id")) or by_phone.get(phone)})
     roles = {u["id"]: u async for u in db.users.find({}, {"_id": 0, "id": 1, "role": 1, "branch_ids": 1})}
-    async for t in db.tickets.find({"for_role": EMPTY}, {"_id": 0, "id": 1, "raised_by": 1, "lease_id": 1, "customer_id": 1, "owner_id": 1}):
-        role = (roles.get((t.get("raised_by") or {}).get("user_id")) or {}).get("role")
-        if role not in ("owner", "investor", "tenant", "buyer"):
-            role = "tenant" if t.get("lease_id") else "buyer" if t.get("customer_id") else "owner" if t.get("owner_id") else None
-        await db.tickets.update_one({"id": t["id"]}, {"$set": {"for_role": role}})
-        n += 1
+    async with Changes("tickets") as tickets:
+        async for t in db.tickets.find({"for_role": EMPTY}, {"_id": 0, "id": 1, "raised_by": 1, "lease_id": 1, "customer_id": 1, "owner_id": 1}):
+            role = (roles.get((t.get("raised_by") or {}).get("user_id")) or {}).get("role")
+            if role not in ("owner", "investor", "tenant", "buyer"):
+                role = "tenant" if t.get("lease_id") else "buyer" if t.get("customer_id") else "owner" if t.get("owner_id") else None
+            await tickets.set(t["id"], {"for_role": role})
     stays = {b["id"]: b.get("branch_id") async for b in db.bookings.find({}, {"_id": 0, "id": 1, "branch_id": 1})}
-    async for t in db.tasks.find({"branch_id": {"$exists": False}}, {"_id": 0, "id": 1, "related_id": 1, "assigned_to": 1, "created_by": 1}):
-        person = roles.get(t.get("assigned_to")) or roles.get(t.get("created_by")) or {}
-        await db.tasks.update_one({"id": t["id"]}, {"$set": {"branch_id": stays.get(t.get("related_id")) or next(iter(person.get("branch_ids") or []), None)}})
-        n += 1
+    async with Changes("tasks") as tasks:
+        async for t in db.tasks.find({"branch_id": {"$exists": False}}, {"_id": 0, "id": 1, "related_id": 1, "assigned_to": 1, "created_by": 1}):
+            person = roles.get(t.get("assigned_to")) or roles.get(t.get("created_by")) or {}
+            await tasks.set(t["id"], {"branch_id": stays.get(t.get("related_id")) or next(iter(person.get("branch_ids") or []), None)})
     for kind, coll in (("property", "properties"), ("lead", "leads"), ("deal", "deals"), ("lease", "leases"), ("customer", "customers"), ("booking", "bookings"),
                        ("work_order", "work_orders"), ("agreement", "agreements"), ("ticket", "tickets")):
-        ids = await db.documents.distinct("entity_id", {"entity_type": kind, "branch_id": {"$exists": False}})
-        async for r in db[coll].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "branch_id": 1}):
-            n += (await db.documents.update_many({"entity_type": kind, "entity_id": r["id"]}, {"$set": {"branch_id": r.get("branch_id")}})).modified_count
+        left = [d async for d in db.documents.find({"entity_type": kind, "branch_id": {"$exists": False}}, {"_id": 0, "id": 1, "entity_id": 1})]
+        branch = {r["id"]: r.get("branch_id") async for r in db[coll].find({"id": {"$in": list({d["entity_id"] for d in left})}}, {"_id": 0, "id": 1, "branch_id": 1})}
+        async with Changes("documents") as documents:
+            for d in left:
+                await documents.set(d["id"], {"branch_id": branch.get(d["entity_id"])})
+        n += documents.n
     names = {i["id"]: i["name"] async for i in db.investors.find({}, {"_id": 0, "id": 1, "name": 1})}
     for iid, name in names.items():
         await db.distributions.update_many({"investor_id": iid, "investor_name": EMPTY}, {"$set": {"investor_name": name}})
-    return n
+    return n + deals.n + tickets.n + tasks.n
 
 
 async def _agreements():

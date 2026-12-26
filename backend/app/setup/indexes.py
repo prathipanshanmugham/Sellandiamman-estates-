@@ -12,7 +12,7 @@ DAY = 86400
 WITH_ID = ("users", "branches", "locations", "properties", "owners", "customers", "leads", "deals", "site_visits", "agreements", "documents", "leases", "lease_charges",
            "charge_payments", "payment_notices", "owner_statements", "work_orders", "vendors", "tickets", "bookings", "stay_channels", "stay_blocks", "invoices", "expenses",
            "ledger_entries", "approvals", "tasks", "investors", "inv_projects", "investments", "distributions", "posts", "site_content", "site_versions", "campaigns",
-           "vault_items", "vault_history", "ai_agents", "migrations")
+           "vault_items", "vault_history", "ai_agents", "migrations", "rent_payments", "payments", "deposit_movements", "notifications")
 # {collection: [fields]}: a name, or a tuple of names; "-" in front means newest first.
 LOOKUPS = {
     "users": ["owner_id", "customer_id", "investor_id", ("role", "active"), "branch_ids"],
@@ -26,7 +26,7 @@ LOOKUPS = {
     "lead_activities": [("lead_id", "-created_at"), "-created_at"],
     "deals": [("stage", "assigned_to"), ("branch_id", "-created_at"), "lead_id", "property_id", "customer_id", "buyer_phone", "-closed_at", "-created_at"],
     "site_visits": [("status", "scheduled_at"), ("agent_id", "scheduled_at"), "lead_id", "property_id"],
-    "agreements": [("entity_type", "entity_id"), ("branch_id", "-created_at")],
+    "verifications": ["property_id"], "agreements": [("entity_type", "entity_id"), ("branch_id", "-created_at")],
     "documents": [("entity_type", "entity_id", "is_latest"), ("is_latest", "-created_at"), ("is_latest", "expiry_date"), "uploaded_by"],
     "leases": [("status", "end_date"), ("branch_id", "status"), "unpaid_from", "property_id", "owner_id", "customer_id", "manager_id"],
     "rent_payments": [("owner_id", "date"), ("lease_id", "-date"), "statement_id", "batch_id", ("branch_id", "date"), "date"],
@@ -57,31 +57,57 @@ UNIQUE = {
 }
 # Kept for a while, then removed by the database: {collection: (field, seconds)}
 EXPIRE = {"sessions": ("expires_at", 0), "password_reset_tokens": ("expires_at", 0), "request_keys": ("at", 400 * DAY), "form_keys": ("at", 2 * DAY)}
-# Rules of earlier versions that would now be in the way.
-OUTDATED = {"users": ["email_1"]}
 
 
 def _keys(spec):
     return [(f.lstrip("-"), DOWN if f.startswith("-") else UP) for f in ((spec,) if isinstance(spec, str) else spec)]
 
 
-async def _make(coll, spec, **options):
-    try:
-        await db[coll].create_index(_keys(spec), **options)
-    except OperationFailure as e:  # an index of the same fields with other settings is already there
-        logger.warning("Index %s on %s: %s", spec, coll, e)
+def _name(spec):
+    return "_".join(f"{f}_{way}" for f, way in _keys(spec))
+
+
+def _wanted():
+    """{collection: {name: (fields, options)}}: every index the app needs, and no other."""
+    out = {}
+
+    def add(coll, spec, **options):
+        out.setdefault(coll, {})[_name(spec)] = (_keys(spec), options)
+    for c in WITH_ID:
+        add(c, "id", unique=True)
+    for c, specs in LOOKUPS.items():
+        for spec in specs:
+            add(c, spec)
+    for c, specs in UNIQUE.items():
+        for spec in specs:
+            add(c, spec, unique=True)
+    for c, (field, seconds) in EXPIRE.items():
+        add(c, field, expireAfterSeconds=seconds)
+    add("properties", "listing_id", sparse=True)
+    add("invoices", "deal_id", unique=True, partialFilterExpression={"deal_id": {"$type": "string"}})
+    return out
+
+
+def _like(ix, options):
+    return all(ix.get(k, "-") == options.get(k, "-") for k in ("unique", "sparse", "expireAfterSeconds", "partialFilterExpression"))
+
+
+async def _bring_up_to_date(coll, want):
+    """Makes what is missing; an index of an earlier version that is different, or no longer used, goes first."""
+    for name, ix in (await db[coll].index_information()).items():
+        if name != "_id_" and not (name in want and _like(ix, want[name][1])):
+            await db[coll].drop_index(name)
+    for name, (keys, options) in want.items():
+        try:
+            await db[coll].create_index(keys, name=name, **options)
+        except OperationFailure as e:  # records that break a rule are reported, and the app still starts
+            logger.error("Index %s on %s could not be made: %s", name, coll, e)
 
 
 async def ensure_indexes():
-    for coll, names in OUTDATED.items():
-        have = await db[coll].index_information()
-        for name in names:
-            if have.get(name, {}).get("unique"):  # one address may now open several portals
-                await db[coll].drop_index(name)
-    jobs = [_make(c, "id", unique=True) for c in WITH_ID]
-    jobs += [_make(c, spec, unique=True) for c, specs in UNIQUE.items() for spec in specs]
-    jobs += [_make(c, spec) for c, specs in LOOKUPS.items() for spec in specs]
-    jobs += [_make(c, field, expireAfterSeconds=seconds) for c, (field, seconds) in EXPIRE.items()]
-    jobs += [_make("properties", "listing_id", sparse=True), _make("invoices", "deal_id", unique=True, partialFilterExpression={"deal_id": {"$type": "string"}})]
-    for i in range(0, len(jobs), 20):
-        await asyncio.gather(*jobs[i:i + 20])
+    want, gate = _wanted(), asyncio.Semaphore(6)
+
+    async def one(coll):
+        async with gate:
+            await _bring_up_to_date(coll, want[coll])
+    await asyncio.gather(*(one(c) for c in want))

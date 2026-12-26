@@ -29,6 +29,8 @@ Source = Literal["website", "whatsapp", "phone", "referral", "walk_in", "portal"
 Interest = Literal["buy", "rent", "lease", "short_stay", "sell", "management", "commercial", "other"]
 WHEN = r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$"
 LIST_FIELDS = {"contacts": 0, "utm_source": 0, "consent": 0}
+BOARD_FIELDS = {"_id": 0, **dict.fromkeys(("id", "code", "name", "phone", "stage", "interest", "budget_max", "preferred_locations", "next_follow_up", "assigned_to",
+                                           "source", "last_enquiry_at"), 1)}
 
 
 class LeadPatch(BaseModel):
@@ -117,7 +119,7 @@ async def board(source: Optional[str] = None, assigned_to: Optional[str] = None,
     """The newest enquiries of each open stage, for the board."""
     async def column(stage):
         f = _filter(user, stage, source, assigned_to, interest, q)
-        total, rows = await asyncio.gather(db.leads.count_documents(f), db.leads.find(f, {"_id": 0, **LIST_FIELDS}).sort("last_enquiry_at", -1).limit(30).to_list(30))
+        total, rows = await asyncio.gather(db.leads.count_documents(f), db.leads.find(f, BOARD_FIELDS).sort("last_enquiry_at", -1).limit(30).to_list(30))
         return {"stage": stage, "total": total, "items": await _named(rows)}
     return await asyncio.gather(*(column(s) for s in OPEN_STAGES))
 
