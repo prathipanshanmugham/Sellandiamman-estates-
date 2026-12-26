@@ -2,10 +2,12 @@
 import copy
 import re
 
+from app.core.cache import Cache
 from app.core.clock import now_iso
 from app.core.db import db
 from app.core.ids import new_id
 from app.domain.site_defaults import DEFAULT_SITE, SECTION_TYPES
+from app.services import catalogue
 
 KEEP_VERSIONS = 15
 
@@ -20,9 +22,13 @@ def clean_image(v):
 
 
 def clean(c):
-    """Validates and trims everything the editor sends, so the website can trust it."""
+    """Validates and trims everything the editor sends, so the website can trust it. A list that was emptied on
+    purpose stays empty; only one that was never edited shows the text we started with."""
     d = copy.deepcopy(DEFAULT_SITE)
     c = c or {}
+
+    def rows(key):
+        return [x for x in c[key] if isinstance(x, dict)] if isinstance(c.get(key), list) else DEFAULT_SITE[key]
     h = c.get("hero") or {}
     d["hero"] = {"eyebrow": clean_text(h.get("eyebrow"), 120), "title": clean_text(h.get("title"), 140) or DEFAULT_SITE["hero"]["title"],
                  "subtitle": clean_text(h.get("subtitle"), 300), "image": clean_image(h.get("image")) or DEFAULT_SITE["hero"]["image"],
@@ -49,9 +55,9 @@ def clean(c):
     d["sections"] = secs
     d["services"] = [{"slug": re.sub(r"[^a-z0-9-]", "", clean_text(x.get("slug"), 60).lower()) or f"service-{i}", "title": clean_text(x.get("title"), 80),
                       "summary": clean_text(x.get("summary"), 300), "points": [clean_text(p, 200) for p in (x.get("points") or [])[:10] if str(p).strip()]}
-                     for i, x in enumerate((c.get("services") or DEFAULT_SITE["services"])[:16]) if x.get("title")]
-    d["why"] = [{"title": clean_text(x.get("title"), 80), "body": clean_text(x.get("body"), 300)} for x in (c.get("why") or DEFAULT_SITE["why"])[:8] if x.get("title")]
-    d["faq"] = [{"q": clean_text(x.get("q"), 200), "a": clean_text(x.get("a"), 1200)} for x in (c.get("faq") or DEFAULT_SITE["faq"])[:30] if x.get("q") and x.get("a")]
+                     for i, x in enumerate(rows("services")[:16]) if x.get("title")]
+    d["why"] = [{"title": clean_text(x.get("title"), 80), "body": clean_text(x.get("body"), 300)} for x in rows("why")[:8] if x.get("title")]
+    d["faq"] = [{"q": clean_text(x.get("q"), 200), "a": clean_text(x.get("a"), 1200)} for x in rows("faq")[:30] if x.get("q") and x.get("a")]
     a = c.get("about") or {}
     d["about"] = {"title": clean_text(a.get("title"), 120) or DEFAULT_SITE["about"]["title"], "body": clean_text(a.get("body"), 6000) or DEFAULT_SITE["about"]["body"],
                   "image": clean_image(a.get("image")) or DEFAULT_SITE["about"]["image"]}
@@ -60,12 +66,21 @@ def clean(c):
     d["testimonials"] = [{"quote": clean_text(t.get("quote"), 400), "name": clean_text(t.get("name"), 80)} for t in (c.get("testimonials") or [])[:9] if t.get("quote")]
     seo = c.get("seo") or {}
     d["seo"] = {"title": clean_text(seo.get("title"), 70), "description": clean_text(seo.get("description"), 170)}
+    texts = c.get("legal") if isinstance(c.get("legal"), dict) else {}
+    d["legal"] = {k: clean_text(texts.get(k), 20000).strip() or DEFAULT_SITE["legal"][k] for k in DEFAULT_SITE["legal"]}
     return d
 
 
+_cache = Cache(60)
+catalogue.also_clear(_cache.clear)
+
+
 async def published():
-    p = await db.site_content.find_one({"id": "published"}, {"_id": 0})
-    return clean((p or {}).get("content") or DEFAULT_SITE)
+    """The website text visitors see."""
+    async def load():
+        p = await db.site_content.find_one({"id": "published"}, {"_id": 0})
+        return clean((p or {}).get("content") or DEFAULT_SITE)
+    return await _cache.fetch("published", load)
 
 
 async def seed_site():

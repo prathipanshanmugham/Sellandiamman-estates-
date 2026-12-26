@@ -1,4 +1,5 @@
 """Leases: making them, rent, deposit, handover, renewing and ending."""
+import asyncio
 from datetime import date, timedelta
 from typing import List, Optional
 
@@ -7,18 +8,18 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from app.core.access import check_branch, reach, require, scope
+from app.core.access import check_branch, reach, require, scope, takes_money
 from app.core.audit import audit
 from app.core.clock import now_iso, today_ist, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
-from app.core.paging import Page, page_of, paging
-from app.core.text import DATE, MONTH, normalize_phone
+from app.core.paging import Page, find_page, paging
+from app.core.text import DATE, MONTH, contains, given, normalize_phone
 from app.documents.pdf import inr
 from app.documents.receipts import rent_receipt_pdf_bytes
 from app.domain.money import r2
-from app.domain.rent import PAY_METHODS, build_schedule, cut_schedule, join_schedules, period_text, rent_position
+from app.domain.rent import PAY_METHODS, build_schedule, cut_schedule, join_schedules, months_of, period_text, rent_position
 from app.services.bills import lease_extras
 from app.services.customers import link_customer
 from app.services.ledger import post_ledger
@@ -110,42 +111,31 @@ class EndIn(BaseModel):
 
 
 # ---------------- Lists ----------------
-def _matches(ls, state, today, soon):
-    if state == "ending":
-        return ls["state"] == "active" and ls["end_date"] <= soon
-    if state == "arrears":
-        return ls["arrears"] > 0
-    return ls["state"] == state
+def _state(status, today):
+    """active, ending (within 60 days), expired (past its end, not renewed), ended, arrears (rent past its date)."""
+    soon = (today_ist() + timedelta(days=60)).isoformat()
+    return {"active": {"status": "active", "end_date": {"$gte": today}}, "ending": {"status": "active", "end_date": {"$gte": today, "$lte": soon}},
+            "expired": {"status": "active", "end_date": {"$lt": today}}, "ended": {"status": "ended"}, "arrears": {"unpaid_from": {"$ne": None, "$lt": today}},
+            "deposit": {"status": "ended", "deposit_held": {"$gt": 0}}}[status]
+
+
+STATES = ("active", "ending", "expired", "ended", "arrears", "deposit")
 
 
 @router.get("/leases")
-async def list_leases(status: Optional[str] = None, q: Optional[str] = None, property_id: Optional[str] = None,
+async def list_leases(status: Optional[str] = None, q: Optional[str] = None, property_id: Optional[str] = None, owner_id: Optional[str] = None,
                       sort: str = "end", page: Page = Depends(paging), user=Depends(require("leases", "r"))):
-    """status: active, ending (within 60 days), expired (past its end, not renewed), ended, arrears."""
-    f = scope(user, "leases")
-    if property_id:
-        f["property_id"] = property_id
-    today = today_str()
-    soon = (today_ist() + timedelta(days=60)).isoformat()
-    rows = [lease_view(ls, today) for ls in await db.leases.find(f, {"_id": 0, "handovers": 0, "issues": 0, "notes": 0}).to_list(20000)]
+    """status: active, ending, expired, ended, arrears, or deposit (ended, deposit still held)."""
+    today, mine = today_str(), scope(user, "leases")
+    f = {**mine, **given(property_id=property_id, owner_id=owner_id), **(_state(status, today) if status in STATES else {})}
     if q:
-        t = q.strip().lower()
-        rows = [r for r in rows if any(t in str(r.get(k) or "").lower() for k in ("code", "tenant_name", "tenant_phone", "property_title", "property_code"))]
-    counts = {s: sum(1 for r in rows if _matches(r, s, today, soon)) for s in ("active", "ending", "expired", "ended", "arrears")}
-    if status:
-        rows = [r for r in rows if _matches(r, status, today, soon)]
-    order = {"end": lambda r: (r["state"] == "ended", r["end_date"]), "tenant": lambda r: r["tenant_name"].lower(),
-             "arrears": lambda r: -r["arrears"], "new": lambda r: r["start_date"]}.get(sort)
-    rows.sort(key=order or (lambda r: r["end_date"]), reverse=sort == "new")
-    return {**page_of(rows, page), "counts": counts, "arrears": r2(sum(r["arrears"] for r in rows))}
-
-
-@router.post("/leases/preview")
-async def preview(body: Terms, user=Depends(require("leases", "w"))):
-    """The rent month by month for these terms, before the lease is saved."""
-    _check_dates(body.start_date, body.end_date)
-    rows = build_schedule(body.start_date, body.end_date, body.rent, body.due_day, body.escalation_pct, body.escalation_every_months)
-    return {"schedule": rows, "total": r2(sum(s["amount"] for s in rows)), "months": len(rows)}
+        f["$or"] = [{k: contains(q)} for k in ("code", "tenant_name", "tenant_phone", "property_title", "property_code")]
+    order = {"tenant": [("tenant_name", 1)], "arrears": [("unpaid_from", 1)], "new": [("start_date", -1)]}.get(sort, [("status", 1), ("end_date", 1)])
+    out = await find_page("leases", f, page, {"handovers": 0, "issues": 0, "notes": 0}, order)
+    numbers = await asyncio.gather(*(db.leases.count_documents({**mine, **_state(s, today)}) for s in STATES))
+    late = await db.leases.find({**f, "unpaid_from": {"$ne": None, "$lt": today}}, {"_id": 0, "schedule": 1}).to_list(20000)
+    return {**out, "items": [lease_view(ls, today) for ls in out["items"]], "counts": dict(zip(STATES, numbers, strict=True)),
+            "arrears": r2(sum(rent_position(ls["schedule"], today)["arrears"] for ls in late))}
 
 
 # ---------------- One lease ----------------
@@ -178,8 +168,8 @@ async def create_lease(body: LeaseIn, user=Depends(require("leases", "w"))):
         lease = {"id": new_id(), "code": await next_code("lease", "SE-LS-"), **data, "owner_id": prop.get("owner_id"),
                  "property_title": prop["title"], "property_code": prop["code"], "status": "active", "branch_id": prop.get("branch_id"),
                  "deposit_held": 0.0, "handovers": [], "issues": [], "terms": [],
-                 "schedule": build_schedule(body.start_date, body.end_date, body.rent, body.due_day, body.escalation_pct,
-                                            body.escalation_every_months),
+                 **months_of(build_schedule(body.start_date, body.end_date, body.rent, body.due_day, body.escalation_pct,
+                                            body.escalation_every_months)),
                  "created_by": user["id"], "created_at": now_iso()}
         await db.leases.insert_one(dict(lease))
     await db.request_keys.delete_one({"_id": f"lease:{prop['id']}"})
@@ -234,7 +224,7 @@ async def edit_lease(lid: str, body: LeasePatch, user=Depends(require("leases", 
 
 # ---------------- Rent ----------------
 @router.post("/leases/{lid}/rent")
-async def receive_rent(lid: str, body: RentIn, user=Depends(require("leases", "w"))):
+async def receive_rent(lid: str, body: RentIn, user=Depends(takes_money)):
     lease = await lease_or_404(lid, user)
     rows = await record_rent(lease, body.amount, body.method, body.date, body.idempotency_key, user, body.period, body.reference)
     from app.core.notify import notify
@@ -269,7 +259,7 @@ async def change_month(lid: str, period: str, body: MonthIn, user=Depends(requir
 
 # ---------------- Deposit, handover ----------------
 @router.post("/leases/{lid}/deposit")
-async def deposit(lid: str, body: DepositIn, user=Depends(require("leases", "w"))):
+async def deposit(lid: str, body: DepositIn, user=Depends(takes_money)):
     """Deposit received from the tenant, or given back."""
     lease = await lease_or_404(lid, user)
     amount = r2(body.amount)
@@ -325,7 +315,7 @@ async def renew(lid: str, body: RenewIn, user=Depends(require("leases", "w"))):
     if body.deposit is not None:
         upd["deposit"] = r2(body.deposit)
     r = await db.leases.update_one({"id": lid, "schedule": lease["schedule"], "end_date": lease["end_date"]},
-                                   {"$set": {**upd, "schedule": join_schedules(lease["schedule"], new)}})
+                                   {"$set": {**upd, **months_of(join_schedules(lease["schedule"], new))}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else changed this lease. Please try again.")
     await audit(user, "lease_renewed", "leases", lid, {"from": start, "to": body.end_date, "rent": body.rent})
@@ -346,7 +336,7 @@ async def terminate(lid: str, body: EndIn, user=Depends(require("leases", "w")))
         raise HTTPException(422, "That is after the lease ends. Use Renew to continue it.")
     r = await db.leases.update_one({"id": lid, "status": "active", "schedule": lease["schedule"]}, {"$set": {
         "status": "ended", "end_date": end, "planned_end_date": lease["end_date"], "ended_reason": body.reason, "ended_at": now_iso(),
-        "ended_by": user["name"], "schedule": cut_schedule(lease["schedule"], lease["start_date"], lease["end_date"], end)}})
+        "ended_by": user["name"], **months_of(cut_schedule(lease["schedule"], lease["start_date"], lease["end_date"], end))}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else changed this lease. Please try again.")
     other = await db.leases.find_one({"property_id": lease["property_id"], "status": "active", "id": {"$ne": lid}}, {"_id": 0, "id": 1})

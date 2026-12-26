@@ -1,4 +1,5 @@
 """Password vault."""
+import time
 from datetime import timedelta
 from typing import List, Optional
 
@@ -16,6 +17,7 @@ from app.core.db import db
 from app.core.ids import new_id
 from app.core.roles import ROLES
 from app.core.security import rate_limit, verify_password
+from app.core.text import contains
 from app.domain.vault import PRESET, PRESETS, STAFF_ROLE_KEYS, VAULT_CATEGORIES
 from app.services.vault import (
     HISTORY_KEEP,
@@ -61,12 +63,12 @@ async def unlock(body: UnlockIn, request: Request, response: Response, user=Depe
     full = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1, "mfa_enabled": 1, "mfa_secret": 1})
     if not full or not await verify_password(body.password, full.get("password_hash") or ""):
         await audit(user, "vault_unlock_failed", "vault", None)
-        raise HTTPException(401, "That password is not right")
+        raise HTTPException(422, "That password is not right")  # not 401: the person is still signed in to the app
     if full.get("mfa_enabled"):
         code = (body.code or "").strip().replace(" ", "")
         if not (code.isdigit() and pyotp.TOTP(full["mfa_secret"]).verify(code, valid_window=1)):
             await audit(user, "vault_unlock_failed", "vault", None, {"reason": "2-step code"})
-            raise HTTPException(401, "Enter the current 6-digit code from your authenticator app")
+            raise HTTPException(422, "Enter the current 6-digit code from your authenticator app")
     exp = now() + timedelta(minutes=UNLOCK_MINUTES)
     tok = jwt.encode({"sub": user["id"], "sid": user.get("sid"), "typ": "vault", "exp": exp}, JWT_SECRET, algorithm=JWT_ALG)
     response.set_cookie("vault_token", tok, httponly=True, secure=COOKIE_SECURE, samesite="strict",
@@ -135,8 +137,7 @@ async def list_items(category: Optional[str] = None, q: Optional[str] = None, pr
     if property_id:
         f["property_ids"] = property_id
     if q:
-        rx = {"$regex": q[:40].replace("\\", ""), "$options": "i"}
-        f.setdefault("$and", []).append({"$or": [{"title": rx}, {"username": rx}, {"url": rx}, {"tags": rx}]})
+        f.setdefault("$and", []).append({"$or": [{k: contains(q, 40)} for k in ("title", "username", "url", "tags")]})
     rows = [item_view(user, it) for it in await db.vault_items.find(f, {"_id": 0, "secret": 0}).sort("title", 1).to_list(2000)]
     if due:
         rows = [r for r in rows if r["rotate_due"]]
@@ -280,7 +281,6 @@ async def totp_code(iid: str, request: Request, user=Depends(require("vault", "r
     if not sec.get("totp"):
         raise HTTPException(404, "This login has no 2-step key saved")
     t = pyotp.TOTP(sec["totp"])
-    import time
     remaining = 30 - int(time.time()) % 30
     await audit(user, "vault_code", "vault", iid, {"title": it["title"]})
     return _nostore({"code": t.now(), "seconds_left": remaining})

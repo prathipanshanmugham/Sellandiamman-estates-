@@ -1,48 +1,65 @@
 """Agreements."""
-import re
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.access import check_branch, home_branch, require, scope
+from app.core.access import check_branch, get_scoped, home_branch, require, scope
 from app.core.audit import audit
 from app.core.clock import now_iso, today_ist
 from app.core.db import db
 from app.core.files import DOC_TYPES, save_upload
 from app.core.ids import new_id, next_code
+from app.core.once import only_once
+from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings
-from app.domain.agreements import OWNER_TPL, TEMPLATES, default_clauses, fy_label, render_blocks, stamp_line, template_list
-from app.services.agreements import agreement_file, file_name, prefill, render_agreement, store_copy
+from app.core.text import DATE, contains, given
+from app.domain.agreements import TEMPLATES, default_clauses, fy_label, render_blocks, stamp_line, template_list
+from app.services.agreements import agreement_file, file_copies, file_name, places_for, prefill, render_agreement, store_pdf
 from app.services.places import head_office_id
 
 router = APIRouter()
+Viewer = Literal["owner", "tenant", "buyer", "investor"]
 
 
-class AgreementIn(BaseModel):
-    template: str
+class AgreementPatch(BaseModel):
     title: Optional[str] = Field(None, max_length=160)
+    data: Optional[dict] = None
+    clauses: Optional[List[str]] = Field(None, max_length=80)
+    extra_clauses: Optional[List[str]] = Field(None, max_length=40)
+    paper: Optional[Literal["legal", "a4"]] = None
+    stamp_top_mm: Optional[float] = Field(None, ge=0, le=180)
+    stamp_value: Optional[float] = Field(None, ge=0)
+    estamp_no: Optional[str] = Field(None, max_length=40)
+    estamp_date: Optional[str] = Field(None, pattern=DATE)
+
+
+class AgreementIn(AgreementPatch):
+    template: str
     entity_type: Optional[str] = None
     entity_id: Optional[str] = None
     data: dict = {}
-    clauses: Optional[List[str]] = None
-    extra_clauses: List[str] = []
-    paper: str = Field("legal", pattern=r"^(legal|a4)$")
+    extra_clauses: List[str] = Field([], max_length=40)
+    paper: Literal["legal", "a4"] = "legal"
     stamp_top_mm: float = Field(100, ge=0, le=180)
-    stamp_value: Optional[float] = Field(None, ge=0)
-    estamp_no: Optional[str] = Field(None, max_length=40)
-    estamp_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _check(body):
-    if body.template not in TEMPLATES:
+def _check(template, data, clauses):
+    if template not in TEMPLATES:
         raise HTTPException(422, "Unknown template")
-    if body.clauses is not None and (len(body.clauses) > 80 or any(len(c) > 4000 for c in body.clauses)):
+    if any(len(c) > 4000 for c in clauses or []):
         raise HTTPException(422, "Too many or too long clauses")
-    for k, v in (body.data or {}).items():
+    for k, v in (data or {}).items():
         if isinstance(v, str) and len(v) > 2000:
             raise HTTPException(422, f"{k} is too long")
+
+
+async def _worked_out(template, data, clauses, extra):
+    """(blocks, values used, parties' names, stamp duty estimate)"""
+    t = TEMPLATES[template]
+    blocks, _, d = render_blocks(template, data or {}, await get_settings(), clauses, extra)
+    return blocks, d, [d[f"{k}_name"] for k, _ in t["parties"] if d.get(f"{k}_name")], t["stamp"](d)
 
 
 @router.get("/agreements/templates")
@@ -61,43 +78,34 @@ async def get_prefill(template: str, entity_type: Optional[str] = None, entity_i
 
 @router.post("/agreements/preview")
 async def preview_agreement(body: AgreementIn, user=Depends(require("agreements", "r"))):
-    _check(body)
-    company = await get_settings()
-    blocks, _, d = render_blocks(body.template, body.data, company, body.clauses, body.extra_clauses)
-    return {"blocks": blocks, "stamp": TEMPLATES[body.template]["stamp"](d),
-            "default_clauses": default_clauses(body.template, body.data, company),
+    _check(body.template, body.data, body.clauses)
+    blocks, _, _, stamp = await _worked_out(body.template, body.data, body.clauses, body.extra_clauses)
+    return {"blocks": blocks, "stamp": stamp, "default_clauses": default_clauses(body.template, body.data, await get_settings()),
             "stamp_line": stamp_line(body.model_dump())}
 
 
 @router.get("/agreements")
-async def list_agreements(entity_type: Optional[str] = None, entity_id: Optional[str] = None, q: Optional[str] = None,
-                          status: Optional[str] = None, user=Depends(require("agreements", "r"))):
-    f = {"deleted": {"$ne": True}, **scope(user, "agreements")}
-    if entity_type and entity_id:
-        f.update({"entity_type": entity_type, "entity_id": entity_id})
-    if status:
-        f["status"] = status
+async def list_agreements(entity_type: Optional[str] = None, entity_id: Optional[str] = None, q: Optional[str] = None, status: Optional[str] = None,
+                          template: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("agreements", "r"))):
+    f = {"deleted": {"$ne": True}, **scope(user, "agreements"), **given(entity_type=entity_type, entity_id=entity_id, status=status, template=template)}
     if q:
-        rx = {"$regex": re.escape(q[:60]), "$options": "i"}
-        f["$or"] = [{"title": rx}, {"code": rx}, {"party_names": rx}]
-    return await db.agreements.find(f, {"_id": 0, "data": 0, "clauses": 0, "extra_clauses": 0}).sort("created_at", -1).to_list(2000)
+        f["$or"] = [{k: contains(q)} for k in ("title", "code", "party_names")]
+    return await find_page("agreements", f, page, {"data": 0, "clauses": 0, "extra_clauses": 0, "final_blocks": 0})
 
 
 @router.post("/agreements")
 async def create_agreement(body: AgreementIn, user=Depends(require("agreements", "w"))):
-    _check(body)
+    _check(body.template, body.data, body.clauses)
     branch = None
     if body.entity_type and body.entity_id:
         _, branch = await prefill(body.template, body.entity_type, body.entity_id, user)
     branch = branch or home_branch(user) or await head_office_id()
     check_branch(user, branch)
-    t = TEMPLATES[body.template]
-    company = await get_settings()
-    _, _, d = render_blocks(body.template, body.data, company, body.clauses, body.extra_clauses)
-    names = [d.get(f"{k}_name") for k, _ in t["parties"] if d.get(f"{k}_name")]
-    a = {"id": new_id(), "code": await next_code(f"ag-{fy_label(today_ist())}", f"AG/{fy_label(today_ist())}/", 4), **body.model_dump(),
-         "title": body.title or f"{t['title'].title()} – {' & '.join(names) or 'draft'}", "party_names": " ".join(names),
-         "status": "draft", "version": 1, "branch_id": branch, "stamp_estimate": t["stamp"](d), "created_by": user["id"],
+    _, _, names, stamp = await _worked_out(body.template, body.data, body.clauses, body.extra_clauses)
+    year = fy_label(today_ist())
+    a = {"id": new_id(), "code": await next_code(f"ag-{year}", f"AG/{year}/", 4), **body.model_dump(),
+         "title": body.title or f"{TEMPLATES[body.template]['title'].title()} – {' & '.join(names) or 'draft'}", "party_names": " ".join(names),
+         "status": "draft", "version": 1, "branch_id": branch, "stamp_estimate": stamp, "created_by": user["id"],
          "created_by_name": user["name"], "created_at": now_iso(), "updated_at": now_iso(), "deleted": False}
     await db.agreements.insert_one(dict(a))
     await audit(user, "agreement_created", "agreements", a["id"], {"template": body.template, "entity": f"{body.entity_type}:{body.entity_id}"})
@@ -105,46 +113,42 @@ async def create_agreement(body: AgreementIn, user=Depends(require("agreements",
 
 
 async def _get(user, aid):
-    a = await db.agreements.find_one({"id": aid, "deleted": {"$ne": True}, **scope(user, "agreements")}, {"_id": 0})
-    if not a:
-        raise HTTPException(404, "Agreement not found")
-    return a
+    return await get_scoped("agreements", "agreements", user, aid)
 
 
 @router.get("/agreements/{aid}")
 async def get_agreement(aid: str, user=Depends(require("agreements", "r"))):
     a = await _get(user, aid)
     a["blocks"] = await render_agreement(a)
+    a.pop("final_blocks", None)
     a["documents"] = await db.documents.find({"entity_type": "agreement", "entity_id": aid}, {"_id": 0, "stored_name": 0}).sort("created_at", -1).to_list(20)
+    a["viewers"] = [who for _, _, who in await places_for(a)]
     return a
 
 
 @router.patch("/agreements/{aid}")
-async def edit_agreement(aid: str, body: dict, user=Depends(require("agreements", "w"))):
-    a = await _get(user, aid)
+async def edit_agreement(aid: str, body: AgreementPatch, user=Depends(require("agreements", "w"))):
+    a, upd = await _get(user, aid), body.model_dump(exclude_unset=True)
     if a["status"] != "draft":
         raise HTTPException(422, "Final agreements cannot be edited. Make a copy to change it.")
-    allowed = ["title", "data", "clauses", "extra_clauses", "paper", "stamp_top_mm", "stamp_value", "estamp_no", "estamp_date"]
-    merged = {**a, **{k: body[k] for k in allowed if k in body}}
-    try:
-        chk = AgreementIn(**{k: merged.get(k) for k in AgreementIn.model_fields if k in merged})
-    except Exception:
-        raise HTTPException(422, "Check the agreement details")
-    _check(chk)
-    t = TEMPLATES[a["template"]]
-    _, _, d = render_blocks(a["template"], merged.get("data") or {}, await get_settings(), merged.get("clauses"), merged.get("extra_clauses"))
-    upd = {k: merged[k] for k in allowed if k in body}
-    upd.update({"version": a["version"] + 1, "updated_at": now_iso(), "stamp_estimate": t["stamp"](d),
-                "party_names": " ".join(d.get(f"{k}_name") or "" for k, _ in t["parties"]).strip()})
-    await db.agreements.update_one({"id": aid}, {"$set": upd})
+    for k in ("title", "data", "extra_clauses", "paper", "stamp_top_mm"):
+        if k in upd and upd[k] is None:
+            del upd[k]
+    new = {**a, **upd}
+    _check(a["template"], new["data"], new.get("clauses"))
+    _, _, names, stamp = await _worked_out(a["template"], new["data"], new.get("clauses"), new.get("extra_clauses"))
+    upd.update({"version": a["version"] + 1, "updated_at": now_iso(), "stamp_estimate": stamp, "party_names": " ".join(names)})
+    r = await db.agreements.update_one({"id": aid, "status": "draft"}, {"$set": upd})
+    if not r.matched_count:
+        raise HTTPException(409, "This agreement was finalised meanwhile")
     return {**a, **upd}
 
 
 @router.post("/agreements/{aid}/copy")
 async def copy_agreement(aid: str, user=Depends(require("agreements", "w"))):
     a = await _get(user, aid)
-    body = AgreementIn(**{k: a.get(k) for k in AgreementIn.model_fields if k in a})
-    body.title = f"{a['title']} (copy)"
+    body = AgreementIn(**{k: a[k] for k in AgreementIn.model_fields if a.get(k) is not None})
+    body.title = f"{a['title']} (copy)"[:160]
     return await create_agreement(body, user)
 
 
@@ -164,34 +168,39 @@ async def agreement_docx(aid: str, user=Depends(require("agreements", "r"))):
     return Response(data, media_type=mt, headers={"Content-Disposition": f"attachment; filename={file_name(a, 'docx')}"})
 
 
+class FinaliseIn(BaseModel):
+    share: bool = False  # with everyone it concerns
+    share_with: Optional[List[Viewer]] = None
+
+
 @router.post("/agreements/{aid}/finalise")
-async def finalise(aid: str, body: dict, user=Depends(require("agreements", "w"))):
+async def finalise(aid: str, body: FinaliseIn, user=Depends(require("agreements", "w"))):
+    """Freezes the text, files the PDF with the records it belongs to, and shares it with the customers chosen."""
     a = await _get(user, aid)
     if a["status"] != "draft":
         raise HTTPException(409, "Already final")
-    data, mt = await agreement_file(a, "pdf")
-    share = bool(body.get("share"))
-    await store_copy(a, data, mt, file_name(a, "pdf"), "agreement", user, share and a["template"] in OWNER_TPL,
-                 share and a["template"] == "investor_coinvestment")
-    await db.agreements.update_one({"id": aid}, {"$set": {"status": "final", "finalised_at": now_iso(), "finalised_by": user["name"]}})
+    share = body.share_with if body.share_with is not None else [who for _, _, who in await places_for(a)] if body.share else []
+    async with only_once(f"finalise:{aid}", "Already final"):
+        blocks = await render_agreement(a)
+        data, _ = await agreement_file(a, "pdf")
+        d = await file_copies(a, await store_pdf(a, data), "agreement", user, share)
+        await db.agreements.update_one({"id": aid}, {"$set": {"status": "final", "finalised_at": now_iso(), "finalised_by": user["name"],
+                                                              "final_blocks": blocks, "final_document_id": d["id"]}})
     await audit(user, "agreement_finalised", "agreements", aid, {"shared": share})
-    return {"ok": True}
+    return {"ok": True, "shared_with": share}
 
 
 @router.post("/agreements/{aid}/signed")
-async def upload_signed(aid: str, file: UploadFile = File(...), user=Depends(require("agreements", "w"))):
+async def upload_signed(aid: str, file: UploadFile = File(...), share: Optional[bool] = Form(None), user=Depends(require("agreements", "w"))):
+    """The signed copy takes the place of the unsigned one everywhere it is filed."""
     a = await _get(user, aid)
     if a["status"] == "draft":
         raise HTTPException(422, "Finalise the agreement before uploading the signed copy")
-    saved = await save_upload(file, DOC_TYPES)
-    d = {"id": new_id(), **saved, "entity_type": "agreement", "entity_id": aid, "doc_type": "signed_agreement",
-         "expiry_date": None, "notes": a["code"], "version": 1, "is_latest": True, "previous_id": None, "public_approved": False,
-         "uploaded_by": user["id"], "uploaded_by_name": user["name"], "created_at": now_iso()}
-    await db.documents.insert_one(dict(d))
-    await db.agreements.update_one({"id": aid}, {"$set": {"status": "signed", "signed_at": now_iso()}})
+    everyone = [who for _, _, who in await places_for(a)]
+    d = await file_copies(a, await save_upload(file, DOC_TYPES, 20 * 1024 * 1024), "signed_agreement", user, None if share is None else everyone if share else [])
+    await db.agreements.update_one({"id": aid}, {"$set": {"status": "signed", "signed_at": now_iso(), "signed_document_id": d["id"]}})
     await audit(user, "agreement_signed_uploaded", "agreements", aid)
-    d.pop("stored_name", None)
-    return d
+    return {k: v for k, v in d.items() if k != "stored_name"}
 
 
 @router.delete("/agreements/{aid}")

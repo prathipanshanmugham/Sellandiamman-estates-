@@ -19,7 +19,7 @@ from app.core.roles import PORTAL_ROLES
 AGENT_TOKEN_MINUTES = 2
 AGENT_WRITE = ("POST", "PUT", "PATCH")
 # POSTs that only work something out and change nothing: allowed for read-only agents too
-AGENT_READ_POSTS = re.compile(r"^/api/(short-stay/quote|deals/commission-preview|agreements/preview)$")
+AGENT_READ_POSTS = re.compile(r"^/api/(short-stay/quote|deals/commission-preview|agreements/preview|leases/preview)$")
 _AGENT_RULES = (
     # (methods, path, why)
     ("*", r"^/api/(auth|vault|ai|mcp|portal|tenant|buyer|investor|my|files)(/|$)", "people"),
@@ -27,18 +27,18 @@ _AGENT_RULES = (
     ("*", r"^/api/(team/me|automations/run|customers/[^/]+/data\.json)$", "people"),
     ("*", r"^/api/approvals/[^/]+/decide$", "approvals"),
     ("W", r"^/api/(settings|branches|locations|cms|posts)(/|$)", "settings"),
-    ("W", r"^/api/(leads|customers)/(import|[^/]+/(anonymise|merge|logins|consent|kyc))$", "people"),
+    ("W", r"^/api/(leads|customers)/(import|[^/]+/(anonymise|merge|logins|consent|kyc))(/|$)", "people"),
     ("W", r"^/api/(owners|investors)/[^/]+/portal-invite$", "people"),
-    ("W", r"^/api/leases/[^/]+/(tenant-login|rent|deposit|terminate|handover)$", "money"),
-    ("W", r"^/api/(invoices|expenses|investments)(/|$)", "money"),
+    ("W", r"^/api/leases/[^/]+(/(tenant-login|rent|deposit|terminate|handover|renew|months)(/|$)|$)", "money"),
+    ("W", r"^/api/(invoices|expenses|investments|distributions|payments|rent-payments|charge-payments)(/|$)", "money"),
     ("W", r"^/api/(charges|payment-notices|owner-statements|ledger)/", "money"),
     ("W", r"^/api/owners/[^/]+/statement/settle$", "money"),
-    ("W", r"^/api/bookings/[^/]+/settle$", "money"),
+    ("W", r"^/api/bookings/[^/]+/(settle|undo-settlement)$", "money"),
     ("W", r"^/api/inv-projects/[^/]+/(distribute|valuations)$", "money"),
-    ("W", r"^/api/deals/[^/]+/(close|commission|invoice|cancel)$", "money"),
+    ("W", r"^/api/deals/[^/]+/(close|commission|invoice|cancel|splits)(/|$)", "money"),
     ("W", r"^/api/short-stay/(units/[^/]+/pricing|channels)", "money"),
     ("W", r"^/api/documents(/|$)", "people"),
-    ("W", r"^/api/properties/[^/]+/(verify|featured)$", "approvals"),
+    ("W", r"^/api/properties/[^/]+/(verify|featured|renew-authorisation|photos)(/|$)", "approvals"),
     ("W", r"^/api/agreements/[^/]+/(finalise|signed)$", "approvals"),
 )
 AGENT_RULES = tuple((m, re.compile(rx), why) for m, rx, why in _AGENT_RULES)

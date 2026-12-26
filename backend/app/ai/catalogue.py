@@ -72,10 +72,11 @@ RECORD_TYPES = {
                              "make_work_order": ("POST", "/api/tickets/{id}/work-order", "Raise a work order for a vendor from the request")},
                             {"categories_and_targets": "/api/tickets/options", "counts": "/api/tickets/stats"}, title=("title",)),
     "work_orders": _rt("Work orders", "Operations", "maintenance", "Repair and maintenance jobs for vendors, with quote, cost and who pays.",
-                       "/api/work-orders", create="/api/work-orders", update=("PATCH", "/api/work-orders/{id}"), title=("title",)),
-    "vendors": _rt("Vendors", "Operations", "maintenance", "Plumbers, electricians, cleaners and other vendors.", "/api/vendors", create="/api/vendors"),
+                       "/api/work-orders", "/api/work-orders/{id}", create="/api/work-orders", update=("PATCH", "/api/work-orders/{id}"), title=("title",)),
+    "vendors": _rt("Vendors", "Operations", "maintenance", "Plumbers, electricians, cleaners and other vendors.", "/api/vendors", create="/api/vendors",
+                    update=("PATCH", "/api/vendors/{id}")),
     "stay_bookings": _rt("Short-stay bookings", "Operations", "shortstay", "Bookings from Airbnb, Booking.com, MakeMyTrip, Agoda, the website "
-                         "and direct, with guest, nights, gross, fees and status.", "/api/bookings", create="/api/bookings",
+                         "and direct, with guest, nights, gross, fees and status.", "/api/bookings", "/api/bookings/{id}", create="/api/bookings",
                          update=("PATCH", "/api/bookings/{id}"),
                          actions={"set_status": ("PATCH", "/api/bookings/{id}/status", "Check in, check out or mark no-show"),
                                   "cancel": ("POST", "/api/bookings/{id}/cancel", "Cancel the booking"),
@@ -83,7 +84,7 @@ RECORD_TYPES = {
                          title=("property_title", "guest_name")),
     "stay_homes": _rt("Short-stay homes", "Operations", "shortstay", "Homes run as short stays and their platforms.", "/api/short-stay/units",
                       title=("title",)),
-    "tasks": _rt("Tasks", "Work", "tasks", "Tasks for the team, with assignee, due date and priority.", "/api/tasks", create="/api/tasks",
+    "tasks": _rt("Tasks", "Work", "tasks", "Tasks for the team, with assignee, due date and priority.", "/api/tasks", "/api/tasks/{id}", create="/api/tasks",
                  update=("PATCH", "/api/tasks/{id}"), title=("title",)),
     "approvals": _rt("Approvals", "Work", "dashboard", "Requests waiting for a decision (publishing, discounts, refunds…). AI agents can read them; "
                      "people decide.", "/api/approvals", title=("summary", "kind")),
@@ -100,7 +101,7 @@ RECORD_TYPES = {
                                "/api/inv-projects", "/api/inv-projects/{id}", "/api/inv-projects", ("PATCH", "/api/inv-projects/{id}"),
                                {"post_update": ("POST", "/api/inv-projects/{id}/updates", "Post a progress update for the project's investors")}),
     "campaigns": _rt("Campaigns", "Website & marketing", "cms", "Marketing campaigns with their lead codes, budgets, leads and wins.", "/api/campaigns",
-                     create="/api/campaigns"),
+                     create="/api/campaigns", update=("PATCH", "/api/campaigns/{id}")),
 }
 CODE_FIELDS = ("code", "number", "listing_id", "receipt_no")
 SEARCHABLE = ("leads", "customers", "properties", "owners", "investors", "service_requests", "agreements", "documents")

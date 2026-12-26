@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.access import branch_filter, can, check_branch, home_branch, reach, require, scope
+from app.core.access import branch_filter, can, check_branch, home_branch, reach, require, scope, takes_money
 from app.core.audit import audit
 from app.core.clock import days_between, now_iso, today_str
 from app.core.db import db
@@ -165,7 +165,7 @@ async def reverse_payment(pid: str, body: ReverseIn, user=Depends(require("finan
 
 
 @router.post("/rent-payments/{pid}/reverse")
-async def reverse_rent(pid: str, body: ReverseIn, user=Depends(require("leases", "w"))):
+async def reverse_rent(pid: str, body: ReverseIn, user=Depends(takes_money)):
     p = await db.rent_payments.find_one({"id": pid}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Payment not found")
@@ -174,7 +174,7 @@ async def reverse_rent(pid: str, body: ReverseIn, user=Depends(require("leases",
 
 
 @router.post("/charge-payments/{pid}/reverse")
-async def reverse_bill_payment(pid: str, body: ReverseIn, user=Depends(require("leases", "w"))):
+async def reverse_bill_payment(pid: str, body: ReverseIn, user=Depends(takes_money)):
     p = await db.charge_payments.find_one({"id": pid}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Payment not found")

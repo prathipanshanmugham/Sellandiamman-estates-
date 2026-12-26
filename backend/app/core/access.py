@@ -163,12 +163,22 @@ def can(user, module, action="r"):
 
 
 def require(module, action):
+    return require_any((module, action))
+
+
+def require_any(*rights):
+    """Passes when the person has any one of these rights: ("leases", "w"), ("finance", "w")."""
     async def dep(request: Request, user=Depends(current_user)):
-        if not can(user, module, action):
-            await audit(user, "permission_denied", module, None, {"action": action, "path": request.url.path})
+        if not any(can(user, m, a) for m, a in rights):
+            await audit(user, "permission_denied", rights[0][0], None, {"action": rights[0][1], "path": request.url.path})
             raise HTTPException(403, "You do not have permission for this action")
         return user
+    dep.rights = rights
     return dep
+
+
+# Money from tenants is recorded by those who look after the leases and by the accountant.
+takes_money = require_any(("leases", "w"), ("finance", "w"))
 
 
 # ---------------- Branches and own records ----------------

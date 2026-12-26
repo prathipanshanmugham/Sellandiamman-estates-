@@ -10,6 +10,7 @@ import asyncio
 
 from fastapi import HTTPException
 
+from app.core.access import branch_filter
 from app.core.audit import audit
 from app.core.clock import add_month, month_end, now_iso, today_str
 from app.core.db import db
@@ -147,7 +148,7 @@ async def settle(owner, month, user, leave_out=()):
         split = by_branch(lines, {k: v["net"] for k, v in (carry.get("by_branch") or {"_none": {"net": carry["net_payable"]}}).items()} if carry else None)
         net = calc["net_payable"]
         st = {"id": new_id(), "code": await next_code("statement", "OS-", 5), "owner_id": oid, "owner_name": owner["name"], "month": month,
-              **calc, "lines": lines, "by_branch": split, "carried_from": carry and carry["id"], "carried_to": None,
+              **calc, "lines": lines, "by_branch": split, "branch_ids": [k for k in split if k != "_none"], "carried_from": carry and carry["id"], "carried_to": None,
               "payout_status": "pending_manual_transfer" if net > 0 else "carried_forward" if net < 0 else "nothing_due",
               "by": user["id"], "by_name": user["name"], "created_at": now_iso()}
         await db.owner_statements.insert_one(dict(st))
@@ -218,7 +219,13 @@ async def cancel(st, reason, user):
     await audit(user, "owner_statement_undone", "owners", st["owner_id"], {"month": st["month"], "code": st["code"], "reason": reason})
 
 
-async def owners_to_settle(month):
+def seen_by(user):
+    """Statements that concern the person's branches (or the branch picked in the app)."""
+    f = branch_filter(user, "branch_ids")
+    return {"$or": [f, {"branch_ids": {"$exists": False}}]} if f else {}
+
+
+async def owners_to_settle(month, user=None):
     """Every owner with money or costs waiting up to the end of a month, for closing a month in one go."""
     upto = min(month_end(month), today_str())
     done = {s["owner_id"] async for s in db.owner_statements.find({"month": {"$gte": month}}, {"_id": 0, "owner_id": 1})}
@@ -238,7 +245,10 @@ async def owners_to_settle(month):
         db.owner_statements.find({"owner_id": {"$in": want}, "payout_status": "carried_forward", "carried_to": None},
                                  {"_id": 0, "owner_id": 1, "net_payable": 1}).sort("month", 1).to_list(20000))
     brought = {c["owner_id"]: c["net_payable"] for c in carry}
-    rows = [{**o, "items": len(lines[o["id"]]), **totals(lines[o["id"]], brought.get(o["id"], 0.0))} for o in owners if lines[o["id"]]]
+    mine = branch_filter(user).get("branch_id") if user else None
+    mine = set(mine["$in"]) if isinstance(mine, dict) else {mine} if mine else None
+    rows = [{**o, "items": len(lines[o["id"]]), **totals(lines[o["id"]], brought.get(o["id"], 0.0))} for o in owners
+            if lines[o["id"]] and (mine is None or any(x.get("branch_id") in mine for x in lines[o["id"]]))]
     return sorted(rows, key=lambda r: -r["net_payable"])
 
 

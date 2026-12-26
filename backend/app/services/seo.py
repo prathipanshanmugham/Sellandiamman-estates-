@@ -1,26 +1,31 @@
-"""Search engines and AI assistants: page text, tags, sitemap and llms.txt made on the server."""
+"""Search engines and AI assistants: every public page as real HTML with its text, tags and structured data, the
+sitemap and llms.txt. Pages are kept for a minute and made again as soon as something on them changes."""
 import html
 import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode
 
-from fastapi import Request
-
-from app.core.clock import today_ist
-from app.core.config import SITE_URL
-from app.core.db import db
-from app.core.settings import get_settings
+from app.core.cache import Cache
+from app.core.clock import ist_day, today_ist
+from app.core.config import ROOT, SITE_URL
+from app.core.settings import also_clear, get_settings_cached
 from app.documents.pdf import inr_short
+from app.domain.site_defaults import LEGAL
+from app.services import catalogue, website
+from app.services.places import all_places, place_slug
+from app.services.posts import live_post, live_posts
 from app.services.site import published
 
-ROOT = Path(__file__).resolve().parent
 SHELL_PATHS = [os.environ.get("SITE_SHELL") or "/shell/index.html", str(ROOT.parent / "frontend" / "build" / "index.html")]
 _shell = {"path": None, "mtime": 0.0, "text": None}
-E = lambda v: html.escape(str(v if v is not None else ""), quote=True)  # noqa: E731
-LIVE = {"status": {"$in": ["published", "under_offer"]}, "deleted": {"$ne": True}}
+_pages = Cache(60, 1000)
+catalogue.also_clear(_pages.clear)
+also_clear(_pages.clear)
+
 TX = {"sale": "for sale", "rent": "for rent", "lease": "for lease", "short_stay": "for short stays"}
-PER = {"rent": " a month", "lease": " a month", "short_stay": " a night"}
+PER = {"per_month": " per month", "per_night": " per night", "per_sqft": " per sq.ft", "per_acre": " per acre", "per_cent": " per cent"}
 CAT = {"residential": "house", "apartment": "apartment", "villa": "villa", "land": "plot", "agricultural": "agricultural land",
        "commercial": "commercial property", "shop": "shop", "office": "office space", "industrial": "industrial plot",
        "warehouse": "warehouse", "factory_shed": "factory shed", "other": "property"}
@@ -29,7 +34,12 @@ AI_BOTS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User"
            "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "Bingbot", "CCBot", "meta-externalagent"]
 
 
-def base_url(request: Request):
+# ---------------- Small pieces ----------------
+def E(v):
+    return html.escape(str(v if v is not None else ""), quote=True)
+
+
+def base_url(request):
     return SITE_URL or str(request.base_url).rstrip("/")
 
 
@@ -41,6 +51,7 @@ def load_shell():
             continue
         if _shell["path"] != p or _shell["mtime"] != st.st_mtime:
             _shell.update(path=p, mtime=st.st_mtime, text=Path(p).read_text())
+            _pages.clear()
         return _shell["text"]
     return None
 
@@ -48,55 +59,30 @@ def load_shell():
 def price_text(p):
     if p.get("price_on_request") or not p.get("price"):
         return "Price on request"
-    unit = {"per_month": " per month", "per_night": " per night", "per_sqft": " per sq.ft", "per_acre": " per acre", "per_cent": " per cent"}.get(p.get("price_unit"), "")
-    return f"{inr_short(p['price'])}{unit}"
+    return f"{inr_short(p['price'])}{PER.get(p.get('price_unit'), '')}" + (" (lump sum)" if p.get("transaction") == "lease" and p.get("price_unit") == "total" else "")
 
 
-def abs_url(u, base):
-    if not u:
+def picture(url, base):
+    """An address search engines and chat apps can open; website photos as a JPEG of a sensible size."""
+    if not url:
         return f"{base}/og-image.jpg"
-    return u if u.startswith("http") else f"{base}{u}"
+    if url.startswith("/api/public/media/"):
+        return f"{base}{url.split('?')[0]}?share=true"
+    return url if url.startswith("http") else f"{base}{url}"
 
 
-def slug(s):
-    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
+def area_text(p, field):
+    v = p.get(field)
+    return f"{v:,.2f}".rstrip("0").rstrip(".") + f" {p.get('area_unit') or 'sq.ft'}" if v else None
 
 
-async def org_ld(base, s, branches, site):
-    social = [v for v in (s.get("social") or {}).values() if v]
-    ho = next((b for b in branches if b.get("is_head_office")), branches[0] if branches else {})
-    towns = sorted({b["city"] for b in branches if b.get("city")})
-    org = {"@type": "RealEstateAgent", "@id": f"{base}/#org", "name": s.get("name") or "Sellandiamman Estates",
-           "legalName": s.get("legal_name"), "url": base, "logo": f"{base}/icon-512.png", "image": f"{base}/og-image.jpg",
-           "description": site.get("footer_tagline"), "telephone": s.get("phone"), "email": s.get("email"),
-           "address": {"@type": "PostalAddress", "streetAddress": ho.get("address") or s.get("address"), "addressLocality": ho.get("city"),
-                       "postalCode": ho.get("pincode"), "addressRegion": "Tamil Nadu", "addressCountry": "IN"},
-           "areaServed": [{"@type": "City", "name": t} for t in towns], "parentOrganization": {"@type": "Organization", "name": "Sellandiamman Group"},
-           "knowsAbout": ["Residential property", "Commercial leasing", "Industrial sheds near SIPCOT Perundurai", "Property management",
-                          "Short-stay holiday homes", "Real estate co-investment", "Tamil Nadu property registration"]}
-    if social:
-        org["sameAs"] = social
-    if s.get("rera_no"):
-        org["identifier"] = {"@type": "PropertyValue", "name": "TNRERA agent registration", "value": s["rera_no"]}
-    if ho.get("lat") and ho.get("lng"):
-        org["geo"] = {"@type": "GeoCoordinates", "latitude": ho["lat"], "longitude": ho["lng"]}
-    depts = []
-    for b in branches:
-        d = {"@type": "RealEstateAgent", "@id": f"{base}/contact#{b['id']}", "name": f"{s.get('name') or 'Sellandiamman Estates'} – {b['name']}",
-             "telephone": b.get("phone") or s.get("phone"), "email": b.get("email") or s.get("email"), "url": f"{base}/contact",
-             "address": {"@type": "PostalAddress", "streetAddress": b.get("address"), "addressLocality": b.get("city"), "postalCode": b.get("pincode"),
-                         "addressRegion": "Tamil Nadu", "addressCountry": "IN"}, "openingHours": "Mo-Sa 09:30-18:30"}
-        if b.get("lat") and b.get("lng"):
-            d["geo"] = {"@type": "GeoCoordinates", "latitude": b["lat"], "longitude": b["lng"]}
-        if b.get("gbp_url"):
-            d["hasMap"] = b["gbp_url"]
-        depts.append(d)
-    if depts:
-        org["department"] = depts
-    web = {"@type": "WebSite", "@id": f"{base}/#site", "url": base, "name": s.get("name") or "Sellandiamman Estates", "inLanguage": "en-IN",
-           "publisher": {"@id": f"{base}/#org"},
-           "potentialAction": {"@type": "SearchAction", "target": f"{base}/properties?q={{search_term_string}}", "query-input": "required name=search_term_string"}}
-    return [org, web]
+def card(p):
+    bits = [price_text(p), f"{p.get('locality')}, {p.get('city')}", p.get("bedrooms") and f"{p['bedrooms']} bedrooms", area_text(p, "built_area") or area_text(p, "plot_area")]
+    return f'<li><a href="/properties/{E(p["listing_id"])}">{E(p["title"])}</a> – {E(" · ".join(b for b in bits if b))}</li>'
+
+
+def cards(rows):
+    return f"<ul>{''.join(card(p) for p in rows)}</ul>"
 
 
 def crumbs(base, items):
@@ -104,322 +90,419 @@ def crumbs(base, items):
                                                           for i, (n, u) in enumerate(items)]}
 
 
-def card(p):
-    area = p.get("built_area") or p.get("plot_area")
-    bits = [price_text(p), f"{p.get('locality')}, {p.get('city')}"]
-    if p.get("bedrooms"):
-        bits.append(f"{p['bedrooms']} bedrooms")
-    if area:
-        bits.append(f"{area:,.0f} {p.get('area_unit') or 'sq.ft'}")
-    return (f'<li><a href="/properties/{E(p["listing_id"])}">{E(p["title"])}</a> – {E(" · ".join(bits))}</li>')
+def item_list(base, rows):
+    return {"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": f"{base}/properties/{p['listing_id']}", "name": p["title"]}
+                                                     for i, p in enumerate(rows[:40])]}
+
+
+def questions(rows):
+    return {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q["q"], "acceptedAnswer": {"@type": "Answer", "text": q["a"]}} for q in rows]}
+
+
+def price_ranges(rows):
+    """"3 homes for rent, ₹8,000 to ₹22,000 per month": prices of the same kind only are put together."""
+    groups = {}
+    for p in rows:
+        kind = "lump" if p["transaction"] == "lease" and p.get("price_unit") == "total" else ""
+        groups.setdefault((p["transaction"], kind), []).append(p)
+    out = []
+    for (tx, kind), ps in groups.items():
+        prices = sorted(p["compare_price"] for p in ps if p.get("compare_price") and not p.get("price_on_request"))
+        text = f"{len(ps)} {'property' if len(ps) == 1 else 'properties'} {TX.get(tx, tx)}" + (" for a lump sum" if kind else "")
+        if prices:
+            per = "" if kind or tx == "sale" else " a night" if tx == "short_stay" else " a month"
+            text += (f" at {inr_short(prices[0])}" if prices[0] == prices[-1] else f", {inr_short(prices[0])} to {inr_short(prices[-1])}") + per
+        out.append(text)
+    return out
 
 
 async def places_with_counts():
-    rows = await db.properties.find(LIVE, {"_id": 0, "city": 1, "locality": 1, "price": 1, "transaction": 1}).to_list(10000)
-    towns = {}
-    for p in rows:
-        t = towns.setdefault(p.get("city") or "", {"count": 0, "localities": {}})
-        t["count"] += 1
-        t["localities"][p.get("locality") or ""] = t["localities"].get(p.get("locality") or "", 0) + 1
-    for loc in await db.locations.find({"active": {"$ne": False}}, {"_id": 0, "kind": 1, "name": 1, "city": 1}).to_list(5000):
-        t = towns.setdefault(loc["city"], {"count": 0, "localities": {}})
-        if loc["kind"] == "locality":
-            t["localities"].setdefault(loc["name"], 0)
-    return {k: v for k, v in towns.items() if k}
-
-
-async def resolve(path, query, base):
-    """-> (status, title, description, canonical, image, json-ld list, body html, robots)"""
-    s = await get_settings()
-    site = await published()
-    branches = await db.branches.find({"active": {"$ne": False}}, {"_id": 0}).sort([("is_head_office", -1), ("order", 1)]).to_list(100)
-    name = s.get("name") or "Sellandiamman Estates"
-    towns_txt = ", ".join(b["city"] for b in branches) or "Erode and Perundurai"
-    ld = await org_ld(base, s, branches, site)
-    path = "/" + path.strip("/") if path != "/" else "/"
-    if path.startswith(PRIVATE):
-        return 200, f"{name}", "", f"{base}{path}", None, [], "", "noindex,nofollow"
-    seo = site.get("seo") or {}
-    if path == "/":
-        latest = await db.properties.find(LIVE, {"_id": 0}).sort([("featured", -1), ("published_at", -1)]).limit(24).to_list(24)
-        towns = await places_with_counts()
-        posts = await db.posts.find({"status": "published", "deleted": {"$ne": True}, "audience": {"$ne": "investors"}},
-                                    {"_id": 0, "slug": 1, "title": 1}).sort("published_at", -1).limit(6).to_list(6)
-        body = (f"<h1>{E(site['hero']['title'])}</h1><p>{E(site['hero']['subtitle'])}</p>"
-                f"<p>{E(name)} is a real estate services company in Tamil Nadu with branches in {E(towns_txt)}. "
-                "It handles buying, selling, renting and leasing of homes, plots, shops, offices, warehouses and factory sheds; "
-                "property management for resident and NRI owners; short-stay homes listed on Airbnb, Booking.com, MakeMyTrip and Agoda; "
-                "and co-investment in rental and land projects.</p>"
-                f"<h2>Latest properties</h2><ul>{''.join(card(p) for p in latest)}</ul>"
-                "<h2>Properties by town</h2><ul>" + "".join(
-                    f'<li><a href="/properties-in/{slug(t)}">Properties in {E(t)}</a> ({v["count"]} listed)</li>' for t, v in sorted(towns.items())) + "</ul>"
-                "<h2>Services</h2><ul>" + "".join(f'<li><a href="/services/{E(x["slug"])}">{E(x["title"])}</a>: {E(x["summary"])}</li>' for x in site["services"]) + "</ul>"
-                + branches_html(branches, s) +
-                ("<h2>Guides</h2><ul>" + "".join(f'<li><a href="/insights/{E(x["slug"])}">{E(x["title"])}</a></li>' for x in posts) + "</ul>" if posts else ""))
-        return (200, seo.get("title") or f"Property services in {towns_txt}", seo.get("description") or
-                f"Verified homes, plots, shops, offices, warehouses and factory sheds for sale, rent and lease in {towns_txt}. Property management, short stays and co-investment.",
-                f"{base}/", None, ld, body, "index,follow")
-    m = re.fullmatch(r"/properties/([\w-]{3,30})", path)
-    if m:
-        p = await db.properties.find_one({**LIVE, "listing_id": m.group(1)}, {"_id": 0})
-        if not p:
-            return 404, "Listing not available", "This property may have been sold, rented or withdrawn.", f"{base}{path}", None, ld, \
-                "<h1>Listing not available</h1><p><a href='/properties'>Browse properties</a></p>", "noindex,follow"
-        kind = CAT.get(p.get("category"), "property")
-        t = f"{p['title']}, {p['locality']} – {price_text(p)}"
-        d = f"{p['title']} {TX.get(p['transaction'], '')} in {p['locality']}, {p['city']}: {price_text(p)}. {(p.get('description_public') or '')[:140]}"
-        imgs = [abs_url(u, base) for u in (p.get("images") or [])]
-        listing = {"@type": "RealEstateListing", "@id": f"{base}{path}#listing", "name": p["title"], "url": f"{base}{path}",
-                   "description": p.get("description_public"), "datePosted": (p.get("published_at") or "")[:10], "image": imgs,
-                   "about": {"@type": "Accommodation" if p.get("bedrooms") else "Place", "name": p["title"],
-                             "address": {"@type": "PostalAddress", "addressLocality": p.get("locality"), "addressRegion": "Tamil Nadu",
-                                         "postalCode": p.get("pincode"), "addressCountry": "IN"}},
-                   "provider": {"@id": f"{base}/#org"}}
-        if p.get("public_lat") and p.get("public_lng"):
-            listing["about"]["geo"] = {"@type": "GeoCoordinates", "latitude": p["public_lat"], "longitude": p["public_lng"]}
-        if p.get("bedrooms"):
-            listing["about"]["numberOfRooms"] = p["bedrooms"]
-        if p.get("built_area") or p.get("plot_area"):
-            listing["about"]["floorSize"] = {"@type": "QuantitativeValue", "value": p.get("built_area") or p.get("plot_area"),
-                                             "unitText": p.get("area_unit") or "sq.ft"}
-        if p.get("price") and not p.get("price_on_request"):
-            listing["offers"] = {"@type": "Offer", "price": p["price"], "priceCurrency": "INR",
-                                 "availability": "https://schema.org/InStock" if p.get("status") == "published" else "https://schema.org/LimitedAvailability",
-                                 "businessFunction": "http://purl.org/goodrelations/v1#Sell" if p["transaction"] == "sale" else "http://purl.org/goodrelations/v1#LeaseOut"}
-        facts = [("Listing ID", p["listing_id"]), ("Type", kind), ("For", TX.get(p["transaction"])), ("Price", price_text(p)),
-                 ("Locality", f"{p['locality']}, {p['city']}"), ("PIN", p.get("pincode")), ("Bedrooms", p.get("bedrooms")),
-                 ("Bathrooms", p.get("bathrooms")), ("Built-up area", p.get("built_area") and f"{p['built_area']:,.0f} {p.get('area_unit')}"),
-                 ("Plot / land area", p.get("plot_area") and f"{p['plot_area']:,.2f} {p.get('area_unit')}"), ("Furnishing", (p.get("furnishing") or "").replace("_", " ")),
-                 ("Power", p.get("power_supply")), ("Access", p.get("loading_access")), ("Parking", p.get("parking")), ("Status", "Under offer" if p["status"] == "under_offer" else "Available")]
-        sim = await db.properties.find({**LIVE, "listing_id": {"$ne": p["listing_id"]}, "city": p["city"], "transaction": p["transaction"]},
-                                       {"_id": 0}).limit(6).to_list(6)
-        body = (f"<nav><a href='/'>Home</a> / <a href='/properties-in/{slug(p['city'])}'>{E(p['city'])}</a> / {E(p['listing_id'])}</nav>"
-                f"<h1>{E(p['title'])}</h1><p><strong>{E(price_text(p))}</strong> · {E(kind)} {E(TX.get(p['transaction'], ''))} in {E(p['locality'])}, {E(p['city'])}</p>"
-                f"<p>{E(p.get('description_public'))}</p><h2>Key details</h2><dl>" +
-                "".join(f"<dt>{E(k)}</dt><dd>{E(v)}</dd>" for k, v in facts if v) + "</dl>" +
-                (f"<h2>Features</h2><ul>{''.join(f'<li>{E(a)}</li>' for a in p.get('amenities') or [])}</ul>" if p.get("amenities") else "") +
-                "".join(f'<img src="{E(u)}" alt="{E(p["title"])} photo {i + 1}" width="640" loading="lazy">' for i, u in enumerate((p.get("images") or [])[:3])) +
-                f"<p>Listed by {E(name)}. Call {E(s.get('phone'))} or enquire on this page. Details are provided by the owner and subject to verification.</p>" +
-                (f"<h2>Similar properties in {E(p['city'])}</h2><ul>{''.join(card(x) for x in sim)}</ul>" if sim else ""))
-        ld += [listing, crumbs(base, [("Home", "/"), (p["city"], f"/properties-in/{slug(p['city'])}"), (p["title"], path)])]
-        return 200, t, d[:300], f"{base}{path}", imgs[0] if imgs else None, ld, body, "index,follow"
-    m = re.fullmatch(r"/properties-in/([a-z0-9-]+)(?:/([a-z0-9-]+))?", path)
-    if m:
-        towns = await places_with_counts()
-        town = next((t for t in towns if slug(t) == m.group(1)), None)
-        if not town:
-            return 404, "Place not found", "", f"{base}{path}", None, ld, "<h1>Place not found</h1>", "noindex,follow"
-        loc = None
-        if m.group(2):
-            loc = next((x for x in towns[town]["localities"] if slug(x) == m.group(2)), None)
-            if not loc:
-                return 404, "Place not found", "", f"{base}{path}", None, ld, "<h1>Place not found</h1>", "noindex,follow"
-        f = {**LIVE, "city": town}
-        if loc:
-            f["locality"] = loc
-        rows = await db.properties.find(f, {"_id": 0}).sort("published_at", -1).to_list(500)
-        place = f"{loc}, {town}" if loc else town
-        info = await db.locations.find_one({"kind": "locality" if loc else "city", "name": loc or town}, {"_id": 0, "intro": 1, "lat": 1, "lng": 1})
-        by_tx = {}
-        for p in rows:
-            by_tx.setdefault(p["transaction"], []).append(p)
-        facts = []
-        for tx, ps in by_tx.items():
-            prices = [p["price"] for p in ps if p.get("price") and not p.get("price_on_request")]
-            rng = ""
-            if prices:
-                lo, hi = min(prices), max(prices)
-                rng = (f" at {inr_short(lo)}" if lo == hi else f", {inr_short(lo)} to {inr_short(hi)}") + PER.get(tx, "")
-            facts.append(f"{len(ps)} {'property' if len(ps) == 1 else 'properties'} {TX.get(tx, tx)}{rng}")
-        branch = next((b for b in branches if b.get("city", "").lower() == town.lower()), None)
-        faq = [{"q": f"How many properties are listed in {place}?", "a": f"As of {today_ist().strftime('%d %B %Y')}, {name} lists {len(rows)} verified "
-                                                                         f"{'property' if len(rows) == 1 else 'properties'} in {place}" + (f": {'; '.join(facts)}." if facts else ".")},
-               {"q": f"Who can help me buy, rent or lease property in {place}?",
-                "a": f"{name}{' has a branch in ' + town if branch else ' covers ' + place} and can arrange site visits, verify documents and handle rental agreements."
-                     + (f" Call {s.get('phone')}." if s.get("phone") and "00000" not in s.get("phone") else "")},
-               {"q": f"Can I list my property in {place} with {name}?", "a": "Yes. Submit it on the 'List your property' page; the team verifies ownership and agrees terms in writing before publishing."}]
-        body = (f"<nav><a href='/'>Home</a> / <a href='/properties-in/{slug(town)}'>{E(town)}</a>{' / ' + E(loc) if loc else ''}</nav>"
-                f"<h1>Properties in {E(place)}</h1><p>{E((info or {}).get('intro') or f'Homes, plots, shops, offices and industrial spaces for sale, rent and lease in {place}, verified by {name}.')}</p>"
-                + (f"<p>{E('; '.join(facts))}.</p>" if facts else "<p>No listings right now. Post your requirement and we will tell you when one comes up.</p>")
-                + f"<ul>{''.join(card(p) for p in rows[:60])}</ul>"
-                + ("" if loc else "<h2>Localities</h2><ul>" + "".join(
-                    f'<li><a href="/properties-in/{slug(town)}/{slug(x)}">{E(x)}</a> ({c})</li>' for x, c in sorted(towns[town]["localities"].items()) if x) + "</ul>")
-                + "<h2>Questions</h2>" + "".join(f"<h3>{E(q['q'])}</h3><p>{E(q['a'])}</p>" for q in faq)
-                + (branches_html([branch], s) if branch else ""))
-        ld += [crumbs(base, [("Home", "/"), (town, f"/properties-in/{slug(town)}")] + ([(loc, path)] if loc else [])),
-               {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q["q"], "acceptedAnswer": {"@type": "Answer", "text": q["a"]}} for q in faq]},
-               {"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": f"{base}/properties/{p['listing_id']}", "name": p["title"]}
-                                                          for i, p in enumerate(rows[:30])]}]
-        return (200, f"Property in {place} – sale, rent & lease", f"{len(rows)} verified properties in {place}: homes, plots, shops, offices and sheds. "
-                f"{'; '.join(facts)}"[:300], f"{base}{path}", None, ld, body, "index,follow")
-    if path == "/properties":
-        f = dict(LIVE)
-        tx = (query.get("transaction") or [None])[0]
-        city = (query.get("city") or [None])[0]
-        if tx in TX:
-            f["transaction"] = tx
-        if city:
-            f["city"] = city
-        rows = await db.properties.find(f, {"_id": 0}).sort("published_at", -1).limit(80).to_list(80)
-        label = " ".join(x for x in ["Properties", TX.get(tx, "for sale, rent and lease"), f"in {city}" if city else f"in {towns_txt}"] if x)
-        body = f"<h1>{E(label)}</h1><ul>{''.join(card(p) for p in rows)}</ul>"
-        ld.append({"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": f"{base}/properties/{p['listing_id']}", "name": p["title"]}
-                                                             for i, p in enumerate(rows[:40])]})
-        canon = f"{base}/properties" + (f"?transaction={tx}" if tx in TX and not city else "")
-        return 200, label, f"Search verified listings {TX.get(tx, 'for sale, rent and lease')} across {towns_txt}.", canon, None, ld, body, "index,follow"
-    if path == "/services":
-        body = "<h1>Services</h1><ul>" + "".join(f'<li><a href="/services/{E(x["slug"])}">{E(x["title"])}</a>: {E(x["summary"])}</li>' for x in site["services"]) + "</ul>"
-        return 200, "Services", f"Brokerage, rentals, property management, NRI services, short stays, commercial leasing and co-investment in {towns_txt}.", f"{base}/services", None, ld, body, "index,follow"
-    m = re.fullmatch(r"/services/([a-z0-9-]+)", path)
-    if m:
-        x = next((x for x in site["services"] if x["slug"] == m.group(1)), None)
-        if not x:
-            return 404, "Service not found", "", f"{base}{path}", None, ld, "<h1>Service not found</h1>", "noindex,follow"
-        ld += [{"@type": "Service", "name": x["title"], "description": x["summary"], "provider": {"@id": f"{base}/#org"},
-                "areaServed": [{"@type": "City", "name": b["city"]} for b in branches]},
-               crumbs(base, [("Home", "/"), ("Services", "/services"), (x["title"], path)])]
-        body = f"<h1>{E(x['title'])}</h1><p>{E(x['summary'])}</p><ul>{''.join(f'<li>{E(pt)}</li>' for pt in x['points'])}</ul><p>Available in {E(towns_txt)}. Call {E(s.get('phone'))}.</p>"
-        return 200, x["title"], x["summary"], f"{base}{path}", None, ld, body, "index,follow"
-    if path == "/insights":
-        posts = await db.posts.find({"status": "published", "deleted": {"$ne": True}, "audience": {"$ne": "investors"}}, {"_id": 0}).sort("published_at", -1).to_list(200)
-        body = "<h1>Insights</h1><ul>" + "".join(f'<li><a href="/insights/{E(p["slug"])}">{E(p["title"])}</a> – {E(p.get("excerpt"))}</li>' for p in posts) + "</ul>"
-        return 200, "Insights: property guides and market notes", f"Guides and market updates for property in {towns_txt}.", f"{base}/insights", None, ld, body, "index,follow"
-    m = re.fullmatch(r"/insights/([a-z0-9-]+)", path)
-    if m:
-        p = await db.posts.find_one({"slug": m.group(1), "status": "published", "deleted": {"$ne": True}, "audience": {"$ne": "investors"}}, {"_id": 0})
-        if not p:
-            return 404, "Article not found", "", f"{base}{path}", None, ld, "<h1>Article not found</h1>", "noindex,follow"
-        ld += [{"@type": "BlogPosting", "headline": p["title"], "description": p.get("excerpt"), "datePublished": p.get("published_at"),
-                "dateModified": p.get("updated_at"), "author": {"@type": "Person", "name": p.get("author_name")}, "publisher": {"@id": f"{base}/#org"},
-                "image": abs_url(p.get("cover_image"), base), "mainEntityOfPage": f"{base}{path}", "keywords": ", ".join(p.get("tags") or [])},
-               crumbs(base, [("Home", "/"), ("Insights", "/insights"), (p["title"], path)])]
-        body = f"<article><h1>{E(p['title'])}</h1><p><em>{E((p.get('published_at') or '')[:10])} · {E(p.get('author_name'))}</em></p>{md_html(p.get('body'))}</article>"
-        return 200, p.get("seo_title") or p["title"], p.get("seo_description") or p.get("excerpt") or "", f"{base}{path}", abs_url(p.get("cover_image"), base), ld, body, "index,follow"
-    if path == "/about":
-        a = site["about"]
-        ld.append({"@type": "AboutPage", "url": f"{base}/about", "about": {"@id": f"{base}/#org"}})
-        return 200, "About us", a["body"][:160], f"{base}/about", abs_url(a.get("image"), base), ld, f"<h1>{E(a['title'])}</h1>{md_html(a['body'])}" + branches_html(branches, s), "index,follow"
-    if path == "/contact":
-        ld.append({"@type": "ContactPage", "url": f"{base}/contact", "about": {"@id": f"{base}/#org"}})
-        return 200, "Contact us", f"Branches in {towns_txt}. {site.get('contact_intro') or ''}", f"{base}/contact", None, ld, "<h1>Contact us</h1>" + branches_html(branches, s), "index,follow"
-    if path == "/faq":
-        ld.append({"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q["q"], "acceptedAnswer": {"@type": "Answer", "text": q["a"]}} for q in site["faq"]]})
-        body = "<h1>Frequently asked questions</h1>" + "".join(f"<h2>{E(q['q'])}</h2><p>{E(q['a'])}</p>" for q in site["faq"])
-        return 200, "Frequently asked questions", "Answers about listings, brokerage, verification, NRI services, short stays and investing.", f"{base}/faq", None, ld, body, "index,follow"
-    simple = {"/requirement": ("Post your requirement", f"Tell us the home, plot, shop, office or factory shed you need in {towns_txt}; we match it with verified listings."),
-              "/list-property": ("List your property", "Owners can submit a property for sale, rent, lease or short stays; we verify ownership before publishing."),
-              "/legal/privacy": ("Privacy policy", "How Sellandiamman Estates collects and uses personal data."),
-              "/legal/terms": ("Terms of service", "Terms for using this website."), "/legal/disclaimer": ("Listing disclaimer", "About the property listings on this website."),
-              "/legal/cookies": ("Cookie policy", "Cookies used on this website.")}
-    if path in simple:
-        t, d = simple[path]
-        return 200, t, d, f"{base}{path}", None, ld, f"<h1>{E(t)}</h1><p>{E(d)}</p>", "index,follow"
-    return 404, "Page not found", "", f"{base}{path}", None, ld, "<h1>Page not found</h1><p><a href='/properties'>Browse properties</a></p>", "noindex,follow"
+    """{town: {"count": n, "localities": {name: n}}} for every town on the website."""
+    counts, towns = await catalogue.counts(), {}
+    for r in await all_places():
+        if r.get("active") is False:
+            continue
+        t = towns.setdefault(r["name"] if r["kind"] == "city" else r["city"], {"count": 0, "localities": {}})
+        if r["kind"] == "locality":
+            t["localities"][r["name"]] = counts.get((r["city"].lower(), r["name"].lower()), 0)
+    for name, t in towns.items():
+        t["count"] = counts.get((name.lower(), None), 0)
+    return towns
 
 
 def branches_html(branches, s):
-    out = "<h2>Branches</h2><ul>"
-    for b in branches:
-        if not b:
-            continue
-        out += (f"<li><strong>{E(b['name'])}{' (head office)' if b.get('is_head_office') else ''}</strong>: {E(b.get('address'))}"
-                f"{' · ' + E(b.get('phone')) if b.get('phone') else ''}{' · ' + E(b.get('email')) if b.get('email') else ''}</li>")
-    return out + f"</ul><p>Office hours: {E(s.get('office_hours'))}</p>"
+    rows = "".join(f"<li><strong>{E(b['name'])}{' (head office)' if b.get('is_head_office') else ''}</strong>: "
+                   f"{E(' · '.join(x for x in (b.get('address'), b.get('phone'), b.get('email')) if x))}</li>" for b in branches if b)
+    return f"<h2>Branches</h2><ul>{rows}</ul><p>Office hours: {E(s.get('office_hours'))}</p>"
 
 
 def md_html(md):
-    """Small Markdown to HTML for article text in server pages (headings, lists, paragraphs, bold, links)."""
-    out, lst = [], None
-    for ln in str(md or "").replace("\r", "").split("\n"):
-        t = ln.strip()
+    """Small Markdown to HTML for article text (headings, lists, paragraphs, bold, links)."""
+    out, kind = [], None
+
+    def close():
+        nonlocal kind
+        if kind:
+            out.append(f"</{kind}>")
+            kind = None
+    for line in str(md or "").replace("\r", "").split("\n"):
+        t = line.strip()
         if not t:
-            if lst:
-                out.append(f"</{lst}>")
-                lst = None
+            close()
             continue
-        inline = E(t)
-        inline = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", inline)
+        inline = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", E(t))
         inline = re.sub(r"!\[([^\]]*)\]\(((?:/|https://)[^)\s]+)\)", r'<img src="\2" alt="\1" loading="lazy">', inline)
         inline = re.sub(r"\[([^\]]+)\]\(((?:/|https?://)[^)\s]+)\)", r'<a href="\2">\1</a>', inline)
-        m = re.match(r"^(#{2,3})\s+(.*)$", inline)
-        if m:
-            out.append(f"<h{len(m.group(1))}>{m.group(2)}</h{len(m.group(1))}>")
-            continue
-        m = re.match(r"^(?:[-*]|\d+[.)])\s+(.*)$", inline)
-        if m:
-            tag = "ol" if re.match(r"^\d", t) else "ul"
-            if lst != tag:
-                if lst:
-                    out.append(f"</{lst}>")
-                out.append(f"<{tag}>")
-                lst = tag
-            out.append(f"<li>{m.group(1)}</li>")
-            continue
-        if lst:
-            out.append(f"</{lst}>")
-            lst = None
-        out.append(f"<p>{inline.lstrip('&gt; ')}</p>")
-    if lst:
-        out.append(f"</{lst}>")
+        head = re.match(r"^(#{2,3})\s+(.*)$", inline)
+        item = re.match(r"^(?:[-*]|\d+[.)])\s+(.*)$", inline)
+        if head:
+            close()
+            out.append(f"<h{len(head.group(1))}>{head.group(2)}</h{len(head.group(1))}>")
+        elif item:
+            want = "ol" if t[0].isdigit() else "ul"
+            if kind != want:
+                close()
+                out.append(f"<{want}>")
+                kind = want
+            out.append(f"<li>{item.group(1)}</li>")
+        else:
+            close()
+            out.append(f"<p>{inline.removeprefix('&gt; ')}</p>")
+    close()
     return "".join(out)
 
 
-def render(shell, status, title, desc, canon, image, ld, body, robots, base, site_name):
-    full = f"{title} | {site_name}" if title and site_name not in title else (title or site_name)
-    head = (f"<title>{E(full)}</title><meta name=\"description\" content=\"{E(desc)}\"><link rel=\"canonical\" href=\"{E(canon)}\">"
-            f"<meta name=\"robots\" content=\"{robots}\"><meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"{E(site_name)}\">"
-            f"<meta property=\"og:title\" content=\"{E(full)}\"><meta property=\"og:description\" content=\"{E(desc)}\">"
-            f"<meta property=\"og:url\" content=\"{E(canon)}\"><meta property=\"og:image\" content=\"{E(image or base + '/og-image.jpg')}\">"
-            f"<meta property=\"og:locale\" content=\"en_IN\"><meta name=\"twitter:card\" content=\"summary_large_image\">"
-            f"<meta name=\"geo.region\" content=\"IN-TN\"><link rel=\"alternate\" type=\"text/plain\" title=\"LLM summary\" href=\"{E(base)}/llms.txt\">")
-    if ld:
-        graph = json.dumps({"@context": "https://schema.org", "@graph": ld}, ensure_ascii=False, default=str).replace("</", "<\\/")
-        head += f'<script type="application/ld+json" id="ssr-jsonld">{graph}</script>'
-    s = shell
-    s = re.sub(r"<title>.*?</title>", "", s, flags=re.S)
-    s = re.sub(r"<meta\s+(?:name|property)=\"(?:description|og:[a-z:_]+|twitter:[a-z]+)\"[^>]*>", "", s)
-    s = s.replace("</head>", head + "</head>", 1)
-    ssr = f'<div id="ssr" class="container-x" style="padding:24px 16px;max-width:72rem;margin:0 auto;font-family:system-ui,sans-serif;line-height:1.6">{body}</div>' if body else ""
-    s = re.sub(r'<div id="root">\s*</div>', f'<div id="root">{ssr}</div>', s, count=1)
-    return s
+# ---------------- One page ----------------
+class Page:
+    """Everything a page says about itself. `data` is what the app would have asked the API for."""
+
+    def __init__(self, title, description="", body="", path="/", image=None, ld=(), status=200, robots="index,follow", data=None):
+        self.title, self.description, self.body, self.path, self.image = title, description, body, path, image
+        self.ld, self.status, self.robots, self.data = list(ld), status, robots, data or {}
 
 
-async def llms_text(request, full=False):
-    base = base_url(request)
-    s = await get_settings()
-    site = await published()
-    branches = await db.branches.find({"active": {"$ne": False}}, {"_id": 0}).sort([("is_head_office", -1), ("order", 1)]).to_list(100)
-    towns = await places_with_counts()
-    name = s.get("name") or "Sellandiamman Estates"
-    lines = [f"# {name}", "", f"> {site.get('footer_tagline')}", "",
-             f"{name} is a real estate services company in Tamil Nadu, India (part of the Sellandiamman Group). Head office: "
-             f"{next((b['city'] for b in branches if b.get('is_head_office')), branches[0]['city'] if branches else 'Perundurai')}. "
-             f"Branches: {', '.join(b['name'] for b in branches)}. Prices are in Indian rupees (INR). Listings are third-party owned "
-             "unless stated, and are published only after ownership review and the owner's written marketing authorisation.", "",
-             "## Contact", f"- Phone: {s.get('phone')}", f"- Email: {s.get('email')}", f"- Office hours: {s.get('office_hours')}"]
-    if s.get("rera_no"):
-        lines.append(f"- TNRERA agent registration: {s['rera_no']}")
-    lines += ["", "## Branches"] + [f"- {b['name']}{' (head office)' if b.get('is_head_office') else ''}: {b.get('address') or ''} {b.get('phone') or ''}".rstrip() for b in branches]
-    lines += ["", "## Services"] + [f"- [{x['title']}]({base}/services/{x['slug']}): {x['summary']}" for x in site["services"]]
-    lines += ["", "## Areas served"] + [f"- [Properties in {t}]({base}/properties-in/{slug(t)}): {v['count']} listed" for t, v in sorted(towns.items())]
-    lines += ["", "## Key pages", f"- [All properties]({base}/properties)", f"- [Post a requirement]({base}/requirement)",
-              f"- [List a property]({base}/list-property)", f"- [FAQ]({base}/faq)", f"- [Insights]({base}/insights)", f"- [Contact]({base}/contact)"]
-    props = await db.properties.find(LIVE, {"_id": 0}).sort("published_at", -1).to_list(5000 if full else 40)
-    lines += ["", "## Current listings" + ("" if full else " (latest)")]
-    for p in props:
-        extra = f" {p['bedrooms']} bedrooms," if p.get("bedrooms") else ""
-        area = p.get("built_area") or p.get("plot_area")
-        line = f"- [{p['title']}]({base}/properties/{p['listing_id']}): {price_text(p)}, {TX.get(p['transaction'], '')} in {p['locality']}, {p['city']}.{extra}"
-        if area:
-            line += f" {area:,.0f} {p.get('area_unit') or 'sq.ft'}."
-        if full and p.get("description_public"):
-            line += f" {p['description_public']}"
-        lines.append(line)
-    if full:
-        lines += ["", "## Frequently asked questions"] + [f"### {q['q']}\n{q['a']}\n" for q in site["faq"]]
-        for x in site["services"]:
-            lines += ["", f"## {x['title']}", x["summary"]] + [f"- {pt}" for pt in x["points"]]
-    else:
-        lines += ["", f"Full detail (all listings, FAQs and services): {base}/llms-full.txt"]
-    lines += ["", f"_Updated {today_ist().isoformat()}_", ""]
-    return "\n".join(lines)
+def missing(title, body):
+    return Page(title, "", body, status=404, robots="noindex,follow")
+
+
+class Context:
+    """What every page needs: the company, the website text, branches and towns."""
+
+    @classmethod
+    async def make(cls, base):
+        c = cls()
+        c.base, c.s, c.site = base, await get_settings_cached(), await published()
+        c.branches, c.towns, c.rows = await website.branches(), await places_with_counts(), await catalogue.listings()
+        c.name = c.s.get("name") or "Sellandiamman Estates"
+        c.where = ", ".join(dict.fromkeys(b["city"] for b in c.branches if b.get("city"))) or "Erode and Perundurai"
+        return c
+
+    def company(self):
+        base, s = self.base, self.s
+        ho = next((b for b in self.branches if b.get("is_head_office")), self.branches[0] if self.branches else {})
+
+        def address(b):
+            return {"@type": "PostalAddress", "streetAddress": b.get("address"), "addressLocality": b.get("city"), "postalCode": b.get("pincode"),
+                    "addressRegion": "Tamil Nadu", "addressCountry": "IN"}
+
+        def point(b):
+            return {"geo": {"@type": "GeoCoordinates", "latitude": b["lat"], "longitude": b["lng"]}} if b.get("lat") and b.get("lng") else {}
+        org = {"@type": "RealEstateAgent", "@id": f"{base}/#org", "name": self.name, "legalName": s.get("legal_name"), "url": base, "logo": f"{base}/icon-512.png",
+               "image": f"{base}/og-image.jpg", "description": self.site.get("footer_tagline"), "telephone": s.get("phone"), "email": s.get("email"),
+               "address": address({**ho, "address": ho.get("address") or s.get("address")}), **point(ho),
+               "areaServed": [{"@type": "City", "name": t} for t in self.towns], "parentOrganization": {"@type": "Organization", "name": "Sellandiamman Group"},
+               "knowsAbout": ["Residential property", "Commercial leasing", "Industrial sheds near SIPCOT Perundurai", "Property management", "Short-stay holiday homes",
+                              "Real estate co-investment", "Tamil Nadu property registration"]}
+        social = [v for v in (s.get("social") or {}).values() if v]
+        if social:
+            org["sameAs"] = social
+        if s.get("rera_no"):
+            org["identifier"] = {"@type": "PropertyValue", "name": "TNRERA agent registration", "value": s["rera_no"]}
+        if self.branches:
+            org["department"] = [{"@type": "RealEstateAgent", "@id": f"{base}/contact#{b['id']}", "name": f"{self.name} – {b['name']}", "url": f"{base}/contact",
+                                  "telephone": b.get("phone") or s.get("phone"), "email": b.get("email") or s.get("email"), "address": address(b), **point(b),
+                                  **({"hasMap": b["gbp_url"]} if b.get("gbp_url") else {})} for b in self.branches]
+        web = {"@type": "WebSite", "@id": f"{base}/#site", "url": base, "name": self.name, "inLanguage": "en-IN", "publisher": {"@id": f"{base}/#org"},
+               "potentialAction": {"@type": "SearchAction", "target": f"{base}/properties?q={{search_term_string}}", "query-input": "required name=search_term_string"}}
+        return [org, web]
+
+
+# ---------------- Pages ----------------
+async def home(c, _path, _query):
+    posts, site = (await live_posts())[:6], c.site
+    first = [p for p in c.rows if p.get("featured")] + [p for p in c.rows if not p.get("featured")]
+    towns = "".join(f'<li><a href="/properties-in/{place_slug(t)}">Properties in {E(t)}</a> ({v["count"]} listed)</li>' for t, v in sorted(c.towns.items()))
+    body = (f"<h1>{E(site['hero']['title'])}</h1><p>{E(site['hero']['subtitle'])}</p>"
+            f"<p>{E(c.name)} is a real estate services company in Tamil Nadu with branches in {E(c.where)}. "
+            "It handles buying, selling, renting and leasing of homes, plots, shops, offices, warehouses and factory sheds; "
+            "property management for resident and NRI owners; short-stay homes listed on Airbnb, Booking.com, MakeMyTrip and Agoda; "
+            "and co-investment in rental and land projects.</p>"
+            f"<h2>Latest properties</h2>{cards(first[:24])}<h2>Properties by town</h2><ul>{towns}</ul><h2>Services</h2><ul>"
+            + "".join(f'<li><a href="/services/{E(x["slug"])}">{E(x["title"])}</a>: {E(x["summary"])}</li>' for x in site["services"]) + "</ul>"
+            + branches_html(c.branches, c.s)
+            + ("<h2>Guides</h2><ul>" + "".join(f'<li><a href="/insights/{E(x["slug"])}">{E(x["title"])}</a></li>' for x in posts) + "</ul>" if posts else ""))
+    seo = site.get("seo") or {}
+    return Page(seo.get("title") or f"Property services in {c.where}", seo.get("description") or
+                f"Verified homes, plots, shops, offices, warehouses and factory sheds for sale, rent and lease in {c.where}. "
+                "Property management, short stays and co-investment.", body, data={
+                    "/public/locations": await website.places(), "/public/posts?limit=3": await website.posts(limit=3),
+                    "/public/properties?featured=true&limit=6": await website.search(limit=6, featured=True), "/public/properties?limit=6": await website.search(limit=6)})
+
+
+async def listing(c, path, _query, listing_id):
+    full = await website.listing(listing_id)
+    if not full:
+        return missing("Listing not available", "<h1>Listing not available</h1><p>This property may have been sold, rented or withdrawn. "
+                                                "<a href='/properties'>Browse properties</a></p>")
+    p, url, kind = full["property"], f"{c.base}{path}", CAT.get(full["property"].get("category"), "property")
+    raw = await catalogue.listing(listing_id)
+    pictures, open_ = [picture(u, c.base) for u in p.get("images") or []], p["status"] == "Available"
+    where = {"address": {"@type": "PostalAddress", "addressLocality": p.get("locality"), "addressRegion": "Tamil Nadu", "postalCode": p.get("pincode"), "addressCountry": "IN"}}
+    if p.get("public_lat") and p.get("public_lng"):
+        where["geo"] = {"@type": "GeoCoordinates", "latitude": p["public_lat"], "longitude": p["public_lng"]}
+    if p.get("bedrooms"):
+        where["numberOfRooms"] = p["bedrooms"]
+    if raw.get("area_sqft"):
+        where["floorSize"] = {"@type": "QuantitativeValue", "value": raw["area_sqft"], "unitText": "sq.ft"}
+    ld = {"@type": "RealEstateListing", "@id": f"{url}#listing", "name": p["title"], "url": url, "description": p.get("description_public"),
+          "datePosted": ist_day(p.get("published_at")), "image": pictures, "about": {"@type": "Accommodation" if p.get("bedrooms") else "Place", "name": p["title"], **where},
+          "provider": {"@id": f"{c.base}/#org"}}
+    if p["price"]:
+        ld["offers"] = {"@type": "Offer", "price": p["price"], "priceCurrency": "INR", "availability": f"https://schema.org/{'InStock' if open_ else 'LimitedAvailability'}",
+                        "businessFunction": f"http://purl.org/goodrelations/v1#{'Sell' if p['transaction'] == 'sale' else 'LeaseOut'}"}
+    facts = [("Listing ID", listing_id), ("Type", kind), ("For", TX.get(p["transaction"])), ("Price", price_text(p)), ("Locality", f"{p['locality']}, {p['city']}"),
+             ("PIN", p.get("pincode")), ("Bedrooms", p.get("bedrooms")), ("Bathrooms", p.get("bathrooms")), ("Built-up area", area_text(p, "built_area")),
+             ("Plot / land area", area_text(p, "plot_area")), ("Furnishing", (p.get("furnishing") or "").replace("_", " ")), ("Power", p.get("power_supply")),
+             ("Access", p.get("loading_access")), ("Parking", p.get("parking")), ("Status", p["status"])]
+    town = f"/properties-in/{place_slug(p['city'])}"
+    body = (f"<nav><a href='/'>Home</a> / <a href='{town}'>{E(p['city'])}</a> / {E(listing_id)}</nav>"
+            f"<h1>{E(p['title'])}</h1><p><strong>{E(price_text(p))}</strong> · {E(kind)} {E(TX.get(p['transaction'], ''))} in {E(p['locality'])}, {E(p['city'])}</p>"
+            f"<p>{E(p.get('description_public'))}</p><h2>Key details</h2><dl>" + "".join(f"<dt>{E(k)}</dt><dd>{E(v)}</dd>" for k, v in facts if v) + "</dl>"
+            + (f"<h2>Features</h2><ul>{''.join(f'<li>{E(a)}</li>' for a in p['amenities'])}</ul>" if p.get("amenities") else "")
+            + "".join(f'<img src="{E(u)}" alt="{E(p["title"])} photo {i + 1}" width="640" loading="lazy">' for i, u in enumerate((p.get("images") or [])[:3]))
+            + f"<p>Listed by {E(c.name)}. Call {E(c.s.get('phone'))} or enquire on this page. Details are provided by the owner and subject to verification.</p>"
+            + (f"<h2>Similar properties</h2>{cards(full['similar'])}" if full["similar"] else ""))
+    about = f"{p['title']} {TX.get(p['transaction'], '')} in {p['locality']}, {p['city']}: {price_text(p)}. {(p.get('description_public') or '')[:140]}"
+    return Page(f"{p['title']}, {p['locality']} – {price_text(p)}", about[:300], body, path, pictures[0] if pictures else None,
+                [ld, crumbs(c.base, [("Home", "/"), (p["city"], town), (p["title"], path)])], data={f"/public/properties/{listing_id}": full})
+
+
+async def place(c, path, _query, town_slug, loc_slug=None):
+    town = next((t for t in c.towns if place_slug(t) == town_slug), None)
+    loc = next((x for x in c.towns[town]["localities"] if place_slug(x) == loc_slug), None) if town and loc_slug else None
+    if not town or (loc_slug and not loc):
+        return missing("Place not found", "<h1>Place not found</h1><p><a href='/properties'>Browse properties</a></p>")
+    rows = [p for p in c.rows if catalogue.same(p.get("city"), town) and (not loc or catalogue.same(p.get("locality"), loc))]
+    where, n = f"{loc}, {town}" if loc else town, f"{len(rows)} verified {'property' if len(rows) == 1 else 'properties'}"
+    info = next((r for r in await all_places() if r["kind"] == ("locality" if loc else "city") and r["name"] == (loc or town) and r["city"] == town), {})
+    facts, branch, phone = price_ranges(rows), next((b for b in c.branches if catalogue.same(b.get("city"), town)), None), c.s.get("phone")
+    faq = [{"q": f"How many properties are listed in {where}?", "a": f"As of {today_ist().strftime('%d %B %Y')}, {c.name} lists {n} in {where}" + (f": {'; '.join(facts)}." if facts else ".")},
+           {"q": f"Who can help me buy, rent or lease property in {where}?", "a": f"{c.name}{' has a branch in ' + town if branch else ' covers ' + where} and can arrange site visits, "
+            f"verify documents and handle rental agreements." + (f" Call {phone}." if phone and "00000" not in phone else "")},
+           {"q": f"Can I list my property in {where} with {c.name}?", "a": "Yes. Submit it on the 'List your property' page; the team verifies ownership and agrees terms in writing before publishing."}]
+    up = f"/properties-in/{place_slug(town)}"
+    inside = "".join(f'<li><a href="{up}/{place_slug(x)}">{E(x)}</a> ({k})</li>' for x, k in sorted(c.towns[town]["localities"].items()))
+    intro = info.get("intro") or f"Homes, plots, shops, offices and industrial spaces for sale, rent and lease in {where}, verified by {c.name}."
+    body = (f"<nav><a href='/'>Home</a> / <a href='{up}'>{E(town)}</a>{' / ' + E(loc) if loc else ''}</nav><h1>Properties in {E(where)}</h1><p>{E(intro)}</p>"
+            + (f"<p>{E('; '.join(facts))}.</p>" if facts else "<p>No listings right now. Post your requirement and we will tell you when one comes up.</p>")
+            + cards(rows[:60]) + (f"<h2>Localities</h2><ul>{inside}</ul>" if inside and not loc else "")
+            + "<h2>Questions</h2>" + "".join(f"<h3>{E(q['q'])}</h3><p>{E(q['a'])}</p>" for q in faq) + (branches_html([branch], c.s) if branch else ""))
+    return Page(f"Property in {where} – sale, rent & lease", f"{n} in {where}: homes, plots, shops, offices and sheds. {'; '.join(facts)}"[:300], body, path,
+                ld=[crumbs(c.base, [("Home", "/"), (town, up), *([(loc, path)] if loc else [])]), questions(faq), item_list(c.base, rows)],
+                data={"/public/locations": await website.places()})
+
+
+async def search(c, _path, query):
+    tx, city = (query.get("transaction") or [None])[0], (query.get("city") or [None])[0]
+    tx = tx if tx in TX else None
+    city = next((t for t in c.towns if catalogue.same(t, city)), None) if city else None
+    rows = catalogue.search(c.rows, transaction=tx, city=city)
+    label = f"Properties {TX.get(tx, 'for sale, rent and lease')} in {city or c.where}"
+    canonical = "/properties" + (f"?transaction={tx}" if tx and not city else "") if not city or tx else f"/properties-in/{place_slug(city)}"
+    return Page(label, f"Search verified listings {TX.get(tx, 'for sale, rent and lease')} across {city or c.where}.", f"<h1>{E(label)}</h1>{cards(rows[:80])}",
+                canonical, ld=[item_list(c.base, rows)], data={"/public/locations": await website.places()})
+
+
+async def services(c, _path, _query):
+    items = "".join(f'<li><a href="/services/{E(x["slug"])}">{E(x["title"])}</a>: {E(x["summary"])}</li>' for x in c.site["services"])
+    return Page("Services", f"Brokerage, rentals, property management, NRI services, short stays, commercial leasing and co-investment in {c.where}.",
+                f"<h1>Services</h1><ul>{items}</ul>", "/services")
+
+
+async def service(c, path, _query, slug):
+    x = next((x for x in c.site["services"] if x["slug"] == slug), None)
+    if not x:
+        return missing("Service not found", "<h1>Service not found</h1><p><a href='/services'>All services</a></p>")
+    ld = [{"@type": "Service", "name": x["title"], "description": x["summary"], "provider": {"@id": f"{c.base}/#org"},
+           "areaServed": [{"@type": "City", "name": t} for t in c.towns]}, crumbs(c.base, [("Home", "/"), ("Services", "/services"), (x["title"], path)])]
+    points = "".join(f"<li>{E(pt)}</li>" for pt in x["points"])
+    return Page(x["title"], x["summary"], f"<h1>{E(x['title'])}</h1><p>{E(x['summary'])}</p><ul>{points}</ul><p>Available in {E(c.where)}. Call {E(c.s.get('phone'))}.</p>", path, ld=ld)
+
+
+async def insights(c, _path, _query):
+    rows = await live_posts()
+    items = "".join(f'<li><a href="/insights/{E(p["slug"])}">{E(p["title"])}</a> – {E(p.get("excerpt"))}</li>' for p in rows)
+    return Page("Insights: property guides and market notes", f"Guides and market updates for property in {c.where}.", f"<h1>Insights</h1><ul>{items}</ul>", "/insights",
+                data={"/public/posts?limit=12": await website.posts(limit=12)})
+
+
+async def article(c, path, _query, slug):
+    p = await live_post(slug)
+    if not p:
+        return missing("Article not found", "<h1>Article not found</h1><p><a href='/insights'>All articles</a></p>")
+    cover = picture(p.get("cover_image"), c.base)
+    ld = [{"@type": "BlogPosting", "headline": p["title"], "description": p.get("excerpt"), "datePublished": p.get("published_at"), "dateModified": p.get("updated_at"),
+           "author": {"@type": "Person", "name": p.get("author_name")}, "publisher": {"@id": f"{c.base}/#org"}, "image": cover, "mainEntityOfPage": f"{c.base}{path}",
+           "keywords": ", ".join(p.get("tags") or [])}, crumbs(c.base, [("Home", "/"), ("Insights", "/insights"), (p["title"], path)])]
+    body = f"<article><h1>{E(p['title'])}</h1><p><em>{E(ist_day(p.get('published_at')))} · {E(p.get('author_name'))}</em></p>{md_html(p.get('body'))}</article>"
+    return Page(p.get("seo_title") or p["title"], p.get("seo_description") or p.get("excerpt") or "", body, path, cover, ld, data={f"/public/posts/{slug}": await website.post(slug)})
+
+
+async def about(c, _path, _query):
+    a = c.site["about"]
+    return Page("About us", re.sub(r"[#*\n]+", " ", a["body"])[:160], f"<h1>{E(a['title'])}</h1>{md_html(a['body'])}{branches_html(c.branches, c.s)}", "/about",
+                picture(a.get("image"), c.base), [{"@type": "AboutPage", "url": f"{c.base}/about", "about": {"@id": f"{c.base}/#org"}}])
+
+
+async def contact(c, _path, _query):
+    return Page("Contact us", f"Branches in {c.where}. {c.site.get('contact_intro') or ''}", f"<h1>Contact us</h1>{branches_html(c.branches, c.s)}", "/contact",
+                ld=[{"@type": "ContactPage", "url": f"{c.base}/contact", "about": {"@id": f"{c.base}/#org"}}])
+
+
+async def faq_page(c, _path, _query):
+    rows = c.site["faq"]
+    return Page("Frequently asked questions", "Answers about listings, brokerage, verification, NRI services, short stays and investing.",
+                "<h1>Frequently asked questions</h1>" + "".join(f"<h2>{E(q['q'])}</h2><p>{E(q['a'])}</p>" for q in rows), "/faq", ld=[questions(rows)] if rows else [])
+
+
+async def legal(c, path, _query, page):
+    if page not in LEGAL:
+        return missing("Page not found", "<h1>Page not found</h1>")
+    title, text = LEGAL[page][0], c.site["legal"][page]
+    return Page(title, f"{title} of {c.name}.", f"<h1>{E(title)}</h1>{md_html(text)}", path, data={f"/public/legal/{page}": {"page": page, "title": title, "body": text}})
+
+
+async def requirement(c, _path, _query):
+    text = f"Tell us the home, plot, shop, office or factory shed you need in {c.where}; we match it with verified listings."
+    return Page("Post your requirement", text, f"<h1>Post your requirement</h1><p>{E(text)}</p>", "/requirement")
+
+
+async def list_property(_c, _path, _query):
+    text = "Owners can submit a property for sale, rent, lease or short stays; we verify ownership before publishing."
+    return Page("List your property", text, f"<h1>List your property</h1><p>{E(text)}</p>", "/list-property")
+
+
+ROUTES = [(re.compile(f"^{p}$"), make) for p, make in (
+    ("/", home), (r"/properties", search), (r"/properties/([\w-]{3,30})", listing), (r"/properties-in/([a-z0-9-]+)(?:/([a-z0-9-]+))?", place), (r"/services", services),
+    (r"/services/([a-z0-9-]+)", service), (r"/insights", insights), (r"/insights/([a-z0-9-]+)", article), (r"/about", about), (r"/contact", contact), (r"/faq", faq_page),
+    (r"/legal/([a-z]+)", legal), (r"/requirement", requirement), (r"/list-property", list_property))]
+
+
+# ---------------- Putting it together ----------------
+def render(shell, page, c):
+    """The website's own index.html with this page's tags, text and data in it. Text from people goes in as it is: it
+    is never read as a pattern, whatever characters it holds."""
+    full = page.title if c.name in page.title else f"{page.title} | {c.name}"
+    url, image = f"{c.base}{page.path}" if page.path != "/" else f"{c.base}/", page.image or f"{c.base}/og-image.jpg"
+    metas = [("name", "description", page.description), ("name", "robots", page.robots), ("property", "og:type", "website"), ("property", "og:site_name", c.name),
+             ("property", "og:title", full), ("property", "og:description", page.description), ("property", "og:url", url), ("property", "og:image", image),
+             ("property", "og:locale", "en_IN"), ("name", "twitter:card", "summary_large_image"), ("name", "geo.region", "IN-TN")]
+    head = (f"<title>{E(full)}</title><link rel=\"canonical\" href=\"{E(url)}\">" + "".join(f'<meta {k}="{n}" content="{E(v)}">' for k, n, v in metas)
+            + f"<link rel=\"alternate\" type=\"text/plain\" title=\"LLM summary\" href=\"{E(c.base)}/llms.txt\">")
+
+    def script(kind, sid, value):
+        text = json.dumps(value, ensure_ascii=False, default=str, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+        return f'<script type="{kind}" id="{sid}">{text}</script>'
+    if page.ld:
+        head += script("application/ld+json", "ssr-jsonld", {"@context": "https://schema.org", "@graph": page.ld})
+    out = re.sub(r"<title>.*?</title>", "", shell, count=1, flags=re.S)
+    out = re.sub(r"<meta\s+(?:name|property)=\"(?:description|robots|og:[a-z:_]+|twitter:[a-z]+)\"[^>]*>", "", out)
+    out = out.replace("</head>", f"{head}</head>", 1)
+    text = f'<div id="ssr" class="ssr-text">{page.body}</div>' if page.body else ""
+    data = script("application/json", "page-data", page.data) if page.data else ""
+    return re.sub(r'<div id="root">\s*</div>', lambda _m: f'<div id="root">{text}</div>{data}', out, count=1)
+
+
+async def page_html(path, raw_query, base):
+    """(status, html) of a public page, or None when the website files are not there."""
+    shell = load_shell()
+    if not shell:
+        return None
+    path = "/" + path.strip("/")
+    query = {k: v for k, v in parse_qs(raw_query or "").items() if k in ("transaction", "city")} if path == "/properties" else {}
+    key = f"{base}{path}?{urlencode(query, doseq=True)}"
+
+    async def make():
+        c = await Context.make(base)
+        if path.startswith(PRIVATE):
+            page = Page(c.name, path=path, robots="noindex,nofollow")
+        else:
+            found = next(((m, fn) for rx, fn in ROUTES if (m := rx.match(path))), None)
+            page = await found[1](c, path, query, *[g for g in found[0].groups() if g]) if found else missing(
+                "Page not found", "<h1>Page not found</h1><p><a href='/properties'>Browse properties</a></p>")
+            if page.status == 404:
+                page.path = path
+            page.ld = [*c.company(), *page.ld]
+        page.data = {"/public/settings": await website.settings(), "/public/site": await website.site(), "/public/branches": c.branches, **page.data}
+        return page.status, render(shell, page, c)
+    return await _pages.fetch(key, make)
+
+
+async def sitemap_xml(base):
+    async def make():
+        site, towns = await published(), await places_with_counts()
+        pages = ["", "/properties", *(f"/properties?transaction={t}" for t in TX), "/services", "/list-property", "/requirement", "/insights", "/about", "/contact", "/faq",
+                 *(f"/legal/{k}" for k in LEGAL), *(f"/services/{x['slug']}" for x in site["services"])]
+        for t, v in towns.items():
+            pages.append(f"/properties-in/{place_slug(t)}")
+            pages += [f"/properties-in/{place_slug(t)}/{place_slug(loc)}" for loc, n in v["localities"].items() if n]
+        out = ['<?xml version="1.0" encoding="UTF-8"?>',
+               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">']
+        out += [f"<url><loc>{E(base + u)}</loc></url>" for u in pages]
+
+        def entry(url, changed, pictures):
+            imgs = "".join(f"<image:image><image:loc>{E(picture(i, base))}</image:loc></image:image>" for i in pictures if i)
+            return f"<url><loc>{E(base + url)}</loc>{f'<lastmod>{ist_day(changed)}</lastmod>' if changed else ''}{imgs}</url>"
+        out += [entry(f"/properties/{p['listing_id']}", p.get("updated_at"), (p.get("images") or [])[:5]) for p in await catalogue.listings()]
+        out += [entry(f"/insights/{p['slug']}", p.get("updated_at"), [p.get("cover_image")]) for p in await live_posts()]
+        return "".join([*out, "</urlset>"])
+    return await _pages.fetch(f"sitemap:{base}", make)
+
+
+def robots_txt(base):
+    closed = "".join(f"Disallow: {p}\n" for p in PRIVATE)
+    rules = f"Allow: /\nAllow: /api/public/\n{closed}Disallow: /api/\n"
+    out = ("# Search engines and AI assistants are welcome to read the public pages. Private areas are closed.\n"
+           f"# A plain-text summary for AI assistants: {base}/llms.txt\n\nUser-agent: *\n{rules}\n")
+    return out + "".join(f"User-agent: {bot}\n{rules}\n" for bot in AI_BOTS) + f"Sitemap: {base}/sitemap.xml\n"
+
+
+async def llms_text(base, full=False):
+    async def make():
+        c = await Context.make(base)
+        s, ho = c.s, next((b["city"] for b in c.branches if b.get("is_head_office")), c.branches[0]["city"] if c.branches else "Perundurai")
+        out = [f"# {c.name}", "", f"> {c.site.get('footer_tagline')}", "",
+               f"{c.name} is a real estate services company in Tamil Nadu, India (part of the Sellandiamman Group). Head office: {ho}. "
+               f"Branches: {', '.join(b['name'] for b in c.branches)}. Prices are in Indian rupees (INR). Listings are third-party owned "
+               "unless stated, and are published only after ownership review and the owner's written marketing authorisation.", "",
+               "## Contact", f"- Phone: {s.get('phone')}", f"- Email: {s.get('email')}", f"- Office hours: {s.get('office_hours')}"]
+        if s.get("rera_no"):
+            out.append(f"- TNRERA agent registration: {s['rera_no']}")
+        out += ["", "## Branches", *(f"- {b['name']}{' (head office)' if b.get('is_head_office') else ''}: {b.get('address') or ''} {b.get('phone') or ''}".rstrip() for b in c.branches),
+                "", "## Services", *(f"- [{x['title']}]({base}/services/{x['slug']}): {x['summary']}" for x in c.site["services"]),
+                "", "## Areas served", *(f"- [Properties in {t}]({base}/properties-in/{place_slug(t)}): {v['count']} listed" for t, v in sorted(c.towns.items())),
+                "", "## Key pages", f"- [All properties]({base}/properties)", f"- [Post a requirement]({base}/requirement)", f"- [List a property]({base}/list-property)",
+                f"- [FAQ]({base}/faq)", f"- [Insights]({base}/insights)", f"- [Contact]({base}/contact)",
+                "", "## Current listings" + ("" if full else " (latest)")]
+        for p in c.rows if full else c.rows[:40]:
+            bits = [f"{price_text(p)}, {TX.get(p['transaction'], '')} in {p['locality']}, {p['city']}", p.get("bedrooms") and f"{p['bedrooms']} bedrooms",
+                    area_text(p, "built_area") or area_text(p, "plot_area"), p.get("description_public") if full else None]
+            out.append(f"- [{p['title']}]({base}/properties/{p['listing_id']}): " + ". ".join(b.strip().rstrip(".") for b in bits if b) + ".")
+        if full:
+            out += ["", "## Frequently asked questions", *(f"### {q['q']}\n{q['a']}\n" for q in c.site["faq"])]
+            for x in c.site["services"]:
+                out += ["", f"## {x['title']}", x["summary"], *(f"- {pt}" for pt in x["points"])]
+        else:
+            out += ["", f"Full detail (all listings, FAQs and services): {base}/llms-full.txt"]
+        return "\n".join([*out, "", f"_Updated {today_ist().isoformat()}_", ""])
+    return await _pages.fetch(f"llms:{base}:{full}", make)

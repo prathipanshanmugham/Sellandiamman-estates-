@@ -45,6 +45,59 @@ WHY = [
     {"title": "Local presence", "body": "Branches in Perundurai, Erode, Kadambur, Sathyamangalam and Namakkal that know the localities, layouts and industrial corridors."},
     {"title": "Owner-first reporting", "body": "Monthly statements that separate owner funds from our fees, in an online owner portal."},
 ]
+# The legal pages, in the same simple format as Insights articles. They describe what this website and app really do.
+LEGAL = {
+    "privacy": ("Privacy policy", """## What we collect
+When you send an enquiry, ask for a visit or a stay, or offer a property, we keep your name, phone number, email address and what you tell us about your needs. Customers with a login also see and add records of their own: leases, rent and bill payments, statements, bookings, requests, messages and documents. We do not take card payments on this website.
+
+## Why we use it
+To answer you, arrange visits and stays, prepare agreements, collect rent and bills, look after properties and pay owners and investors. We send news and offers only if you agreed to it, and you can stop them at any time.
+
+## Who sees it
+Our staff see what their work needs. We share details with an owner, tenant, buyer, vendor or adviser only as far as your enquiry or your agreement needs it. Repair requests from a rented home are visible to its owner. We do not sell personal data.
+
+## Your location
+If you share your location while offering a property, we use it only to place the property on our map. The website shows an approximate point unless the owner agreed to the exact one. Hidden location data inside photos is removed when they are uploaded.
+
+## How long we keep it
+Enquiries are kept while they are useful for our service and then deleted or made anonymous. Accounts, rent, agreement and tax records are kept for as long as the law asks.
+
+## Your rights
+You can ask to see, correct or delete your personal data, or withdraw your consent, by phone, email or at any of our branches. We answer after checking that the request comes from you.
+
+## Services we rely on
+Map pictures are loaded from map providers, which see the address of your internet connection. Forms may use a check by Cloudflare to keep out robots."""),
+    "terms": ("Terms of service", """## Using this website
+The information here is general guidance. Listings, prices and dates that are free can change without notice, and a listing is not an offer that binds us or the owner.
+
+## Our services
+Brokerage, management, short-stay and investment services each start with a separate written agreement. Our fees are agreed in writing before the work begins.
+
+## Your login
+Customer logins are personal. Keep your password to yourself and tell us at once if you think someone else has used it. What you see in your login is taken from our records; please tell us if something looks wrong.
+
+## Stay requests
+A request for dates is confirmed only when our team replies. The price shown is the price for the dates and guests you chose.
+
+## Responsibility
+We take reasonable care to keep the information right but cannot promise that it is complete. Please make your own checks before you decide on a property. Indian law applies."""),
+    "disclaimer": ("Listing disclaimer", """## About the listings
+Property details, photographs, prices and availability come from the owners and can change. Areas and measurements are approximate. The pin on the map is approximate unless the listing says otherwise.
+
+## Please check before you decide
+Buyers and tenants should have the title, approvals and documents checked by their own legal and technical advisers before paying or signing.
+
+## Sample listings
+Where the website shows a notice about sample listings, those listings are examples and not real properties."""),
+    "cookies": ("Cookies", """## Sign-in cookies
+When a customer or a member of staff signs in, we set a secure cookie that keeps them signed in. It is needed for the login to work and is removed when they sign out. Visitors who do not sign in get no cookies from us.
+
+## Kept in your browser
+Your shortlist and similar choices are kept in your own browser, on your own device. They are not sent to us unless you choose to share them. You can clear them in your browser settings.
+
+## Others
+We use no advertising trackers. The check that keeps robots out of our forms and the map pictures come from other providers, which may use technical storage of their own."""),
+}
 SECTION_TYPES = ["featured", "category_tabs", "locations", "recent", "services", "stats", "why", "insights", "testimonials",
                  "text", "cta", "branches"]
 DEFAULT_SITE = {
@@ -81,4 +134,5 @@ DEFAULT_SITE = {
     "contact_intro": "Call, WhatsApp or visit the branch nearest to you.",
     "testimonials": [],
     "seo": {"title": "", "description": ""},
+    "legal": {k: text for k, (_, text) in LEGAL.items()},
 }

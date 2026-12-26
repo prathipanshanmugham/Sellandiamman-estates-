@@ -12,20 +12,13 @@ from app.core.images import SHARE, sized
 from app.core.security import rate_limit
 from app.core.settings import get_settings
 from app.documents.pdf import inr, make_brochure
-from app.domain.listings import price_suffix, public_card, public_view
-from app.services import catalogue
+from app.domain.listings import price_suffix, public_view
+from app.services import catalogue, website
 from app.services.properties import media_id
 
 router = APIRouter()
 # Website's /public folder, when it sits next to the backend (development); used for sample listing photos in brochures.
 STATIC_DIR = Path(os.environ.get("STATIC_DIR") or (ROOT.parent / "frontend" / "public"))
-
-
-async def listing_or_404(listing_id):
-    p = await catalogue.listing(listing_id)
-    if not p:
-        raise HTTPException(404, "Listing not found")
-    return p
 
 
 @router.get("/public/properties")
@@ -34,16 +27,17 @@ async def search(transaction: Optional[str] = None, category: Optional[str] = No
                  bathrooms: Optional[int] = None, min_area: Optional[float] = None, max_area: Optional[float] = None, furnishing: Optional[str] = None,
                  feature: Optional[str] = None, q: Optional[str] = Query(None, max_length=100), featured: Optional[bool] = None,
                  ids: Optional[str] = Query(None, max_length=2000), sort: str = "latest", page: int = 1, limit: int = 12):
-    rows = catalogue.search(await catalogue.listings(), transaction, category, city, locality, pincode, min_price, max_price, bedrooms, bathrooms,
-                            min_area, max_area, furnishing, feature, q, featured, ids, sort)
-    limit, page = max(1, min(limit, 200)), max(1, page)
-    return {"items": [public_card(p) for p in rows[(page - 1) * limit:page * limit]], "total": len(rows), "page": page, "limit": limit}
+    return await website.search(page, limit, transaction=transaction, category=category, city=city, locality=locality, pincode=pincode, min_price=min_price,
+                                max_price=max_price, bedrooms=bedrooms, bathrooms=bathrooms, min_area=min_area, max_area=max_area, furnishing=furnishing,
+                                feature=feature, q=q, featured=featured, ids=ids, sort=sort)
 
 
 @router.get("/public/properties/{listing_id}")
 async def detail(listing_id: str):
-    p = await listing_or_404(listing_id)
-    return {"property": public_view(p), "similar": [public_card(s) for s in catalogue.similar(await catalogue.listings(), p)]}
+    p = await website.listing(listing_id)
+    if not p:
+        raise HTTPException(404, "Listing not found")
+    return p
 
 
 async def _photo_path(p):
@@ -64,7 +58,9 @@ def _label(v):
 @router.get("/public/properties/{listing_id}/brochure.pdf")
 async def brochure(listing_id: str, request: Request):
     rate_limit(request, "brochure", 30, 300)
-    p = public_view(await listing_or_404(listing_id))
+    p = public_view(await catalogue.listing(listing_id) or {})
+    if not p.get("listing_id"):
+        raise HTTPException(404, "Listing not found")
     price = f"{inr(p['price']).removesuffix('.00')}{price_suffix(p)}" if p["price"] else "Price on request"
     area = lambda v, d: f"{v:,.{d}f}".rstrip("0").rstrip(".") + f" {p.get('area_unit')}" if v else None  # noqa: E731
     facts = [("Type", _label(p.get("category"))), ("For", _label(p.get("transaction"))), ("Built-up", area(p.get("built_area"), 2)),

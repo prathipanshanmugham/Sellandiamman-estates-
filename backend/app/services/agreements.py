@@ -1,16 +1,31 @@
 """Agreements: filling in from a record, files, filing the final copy."""
+import asyncio
 import re
 
 from fastapi import HTTPException
 
-from app.core.access import reach
-from app.core.clock import now_iso, today_ist
+from app.core.access import can, reach
+from app.core.clock import now_iso, today_str
 from app.core.config import UPLOAD_DIR
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.settings import get_settings
 from app.documents.agreements import to_docx, to_pdf
-from app.domain.agreements import ENTITY, TEMPLATES, months_between, property_text, render_blocks, stamp_line
+from app.domain.agreements import ENTITY, months_between, property_text, render_blocks, stamp_line
+
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+MODULE = {"lease": "leases", "deal": "deals", "property": "properties", "owner": "owners", "investor": "investors", "investment": "investors"}
+
+
+async def record_for(entity_type, entity_id, user):
+    """The record an agreement is about, if this member of staff may open it."""
+    coll = ENTITY.get(entity_type)
+    if not coll:
+        raise HTTPException(422, "Unknown record type")
+    rec = await db[coll].find_one({"id": entity_id, **reach(user, MODULE[entity_type])}, {"_id": 0}) if can(user, MODULE[entity_type], "r") else None
+    if not rec:
+        raise HTTPException(404, "Record not found")
+    return rec
 
 
 async def owner_party(prefix, owner):
@@ -23,22 +38,13 @@ async def owner_party(prefix, owner):
 async def prefill(template, entity_type, entity_id, user):
     s = await get_settings()
     director = await db.users.find_one({"role": "director", "active": True}, {"_id": 0, "name": 1})
-    out = {"execution_date": today_ist().isoformat(), "execution_place": "Erode",
+    out = {"execution_date": today_str(), "execution_place": "Erode",
            "company_signatory": s.get("agreement_signatory") or (director or {}).get("name") or "",
            "company_signatory_designation": s.get("agreement_signatory_designation") or "Director"}
     branch = None
     if not entity_type or not entity_id:
         return out, branch
-    coll = ENTITY.get(entity_type)
-    if not coll:
-        raise HTTPException(422, "Unknown record type")
-    rec = await db[coll].find_one({"id": entity_id}, {"_id": 0})
-    if not rec:
-        raise HTTPException(404, "Record not found")
-    if entity_type in ("lease", "deal", "property"):
-        mod = {"lease": "leases", "deal": "deals", "property": "properties"}[entity_type]
-        if not await db[coll].find_one({"id": entity_id, **reach(user, mod)}, {"_id": 0, "id": 1}):
-            raise HTTPException(404, "Record not found")
+    rec = await record_for(entity_type, entity_id, user)
     prop = None
     if entity_type == "property":
         prop = rec
@@ -81,50 +87,70 @@ async def prefill(template, entity_type, entity_id, user):
     return {k: v for k, v in out.items() if v not in (None, "")}, branch
 
 
+# ---------------- Files ----------------
 async def render_agreement(a):
-    company = await get_settings()
-    blocks, ctx, d = render_blocks(a["template"], a.get("data") or {}, company, a.get("clauses"), a.get("extra_clauses"))
-    return blocks
+    """The text of an agreement. A final one never changes: it is kept word for word as it was finalised."""
+    if a.get("final_blocks"):
+        return a["final_blocks"]
+    return render_blocks(a["template"], a.get("data") or {}, await get_settings(), a.get("clauses"), a.get("extra_clauses"))[0]
+
+
+async def _filed(a):
+    """The PDF stored when the agreement was finalised."""
+    d = await db.documents.find_one({"id": a.get("final_document_id")}, {"_id": 0, "stored_name": 1}) if a.get("final_document_id") else None
+    path = d and UPLOAD_DIR / d["stored_name"]
+    return await asyncio.to_thread(path.read_bytes) if path and path.exists() else None
 
 
 async def agreement_file(a, kind):
-    blocks = await render_agreement(a)
-    t = TEMPLATES[a["template"]]
-    if kind == "pdf":
-        return to_pdf(blocks, a["template"], a["title"], a.get("paper") or "legal", a.get("stamp_top_mm") or 0, stamp_line(a)), "application/pdf"
-    return (to_docx(blocks, a["template"], a.get("paper") or "legal", a.get("stamp_top_mm") or 0, stamp_line(a)),
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    if kind == "pdf" and a["status"] != "draft":
+        stored = await _filed(a)
+        if stored:
+            return stored, "application/pdf"
+    make = to_pdf if kind == "pdf" else to_docx
+    args = [await render_agreement(a), a["template"], *([a["title"]] if kind == "pdf" else []), a.get("paper") or "legal", a.get("stamp_top_mm") or 0, stamp_line(a)]
+    return await asyncio.to_thread(make, *args), "application/pdf" if kind == "pdf" else WORD
 
 
 def file_name(a, ext):
     return re.sub(r"[^\w.-]+", "-", f"{a['code']}-{a['title']}")[:90].strip("-") + f".{ext}"
 
 
-async def store_copy(a, data, ctype, name, doc_type, user, share_owner=False, share_investor=False):
-    import asyncio
+async def places_for(a):
+    """Where copies of this agreement belong, and which customer sees each one when it is shared: [(type, id, viewer)]."""
+    et, eid = a.get("entity_type"), a.get("entity_id")
+    if not et or not eid:
+        return []
+    if et in ("lease", "deal"):
+        rec = await db[ENTITY[et]].find_one({"id": eid}, {"_id": 0, "property_id": 1}) or {}
+        out = [(et, eid, "tenant" if et == "lease" else "buyer")]
+        return out + ([("property", rec["property_id"], "owner")] if rec.get("property_id") else [])
+    if et == "investment":
+        rec = await db.investments.find_one({"id": eid}, {"_id": 0, "investor_id": 1}) or {}
+        return [("investor", rec["investor_id"], "investor")] if rec.get("investor_id") else []
+    return [(et, eid, "investor" if et == "investor" else "owner")]
+
+
+async def file_copies(a, saved, doc_type, user, share_with=None):
+    """Files a copy with the agreement and with every record it belongs to. A signed copy takes the place of the
+    unsigned one, and is seen by the same customers unless said otherwise. Returns the agreement's own document."""
+    base = {**saved, "doc_type": doc_type, "expiry_date": None, "notes": a["code"], "agreement_id": a["id"], "is_latest": True, "public_approved": False,
+            "uploaded_by": user["id"], "uploaded_by_name": user["name"], "created_at": now_iso()}
+    main = None
+    for et, eid, viewer in [("agreement", a["id"], None), *await places_for(a)]:
+        mine = {"entity_type": et, "entity_id": eid, "notes": a["code"], "is_latest": True}
+        old = await db.documents.find_one(mine, {"_id": 0})
+        shared = {f"share_with_{who}": viewer == who and (who in share_with if share_with is not None else bool((old or {}).get(f"share_with_{who}")))
+                  for who in ("owner", "tenant", "buyer", "investor")}
+        d = {**base, "id": new_id(), "entity_type": et, "entity_id": eid, "version": (old or {}).get("version", 0) + 1, "previous_id": old and old["id"], **shared}
+        if old:
+            await db.documents.update_many(mine, {"$set": {"is_latest": False}})
+        await db.documents.insert_one(dict(d))
+        main = main or d
+    return main
+
+
+async def store_pdf(a, data):
     stored = new_id()
     await asyncio.to_thread((UPLOAD_DIR / stored).write_bytes, data)
-    d = {"id": new_id(), "stored_name": stored, "size": len(data), "content_type": ctype, "original_name": name,
-         "entity_type": "agreement", "entity_id": a["id"], "doc_type": doc_type, "expiry_date": None, "notes": a["code"],
-         "version": 1, "is_latest": True, "previous_id": None, "public_approved": False, "share_with_owner": False,
-         "share_with_investor": False, "uploaded_by": user["id"], "uploaded_by_name": user["name"], "created_at": now_iso()}
-    await db.documents.insert_one(dict(d))
-    # a copy on the linked record so it shows with the property / owner / investor files and in their portal
-    if a.get("entity_type") in ("property", "owner", "investor") or a.get("entity_type") in ("lease", "deal", "investment"):
-        et, eid = a["entity_type"], a["entity_id"]
-        if et in ("lease", "deal"):
-            rec = await db[ENTITY[et]].find_one({"id": eid}, {"_id": 0, "property_id": 1})
-            et, eid = "property", (rec or {}).get("property_id")
-        elif et == "investment":
-            rec = await db.investments.find_one({"id": eid}, {"_id": 0, "investor_id": 1})
-            et, eid = "investor", (rec or {}).get("investor_id")
-        if eid:
-            await db.documents.insert_one({**d, "id": new_id(), "entity_type": et, "entity_id": eid,
-                                           "share_with_owner": share_owner and et in ("property", "owner"),
-                                           "share_with_investor": share_investor and et == "investor"})
-    # a rental or lease agreement also sits on the lease, where the tenant sees it in their portal when shared
-    if a.get("entity_type") == "lease" and a.get("entity_id"):
-        await db.documents.insert_one({**d, "id": new_id(), "entity_type": "lease", "entity_id": a["entity_id"],
-                                       "share_with_owner": False, "share_with_investor": False,
-                                       "share_with_tenant": bool(share_owner)})
-    return d
+    return {"stored_name": stored, "size": len(data), "content_type": "application/pdf", "original_name": file_name(a, "pdf")}

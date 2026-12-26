@@ -16,5 +16,15 @@ async def get_settings():
     return dict(await get_settings_cached())
 
 
+_after = []
+
+
+def also_clear(fn):
+    """Pages built from the settings are cleared together with them."""
+    _after.append(fn)
+
+
 def clear_settings_cache():
     _cache.clear()
+    for fn in _after:
+        fn()

@@ -10,10 +10,10 @@ from fastapi import Request
 from fastapi.routing import APIRoute
 
 from app.ai.catalogue import CODE_FIELDS, RECORD_TYPES, SEARCHABLE, UUID_RE
-from app.api.staff.reports import REPORTS
+from app.api.staff.reports import REPORTS, may_download
 from app.core.access import can
 from app.core.agents import AGENT_WRITE, agent_blocked, make_agent_token
-from app.core.clock import today_ist
+from app.core.clock import ist_day, today_ist
 from app.core.db import db
 from app.core.roles import PERMS, PORTAL_ROLES, ROLES
 from app.core.security import client_ip
@@ -202,7 +202,7 @@ async def _try(ctx, path, params=None):
 
 
 async def t_overview(ctx: Ctx, a):
-    out = {}
+    out = {"to_do": await _try(ctx, "/api/today")}
     if ctx.can("dashboard"):
         out["dashboard"] = await _try(ctx, "/api/dashboard")
     if ctx.can("ceo"):
@@ -210,20 +210,16 @@ async def t_overview(ctx: Ctx, a):
         if isinstance(ceo, dict) and "not_available" not in ceo:
             ceo = {k: ceo.get(k) for k in ("score", "health", "alerts", "kpis", "totals", "range") if ceo.get(k) is not None} or ceo
         out["ceo_view"] = ceo
-    ap = await _try(ctx, "/api/approvals")
-    items, _ = _items(ap)
-    pend = [x for x in items if x.get("status") in (None, "pending")]
-    out["approvals_waiting"] = {"count": len(pend), "items": [compact({k: x.get(k) for k in ("kind", "summary", "requested_by_name", "created_at")}) for x in pend[:15]],
+    pend, waiting = _items(await _try(ctx, "/api/approvals", {"status": "pending", "limit": 15}))
+    out["approvals_waiting"] = {"count": waiting or len(pend), "items": [compact({k: x.get(k) for k in ("kind", "summary", "requested_by_name", "created_at")}) for x in pend],
                                 "note": "AI agents can't decide approvals; a person decides them in the app."}
     if ctx.can("tasks"):
-        tasks, _ = _items(await _try(ctx, "/api/tasks"))
-        mine = [t for t in tasks if t.get("assigned_to") == ctx.user["id"] and t.get("status") not in ("done", "cancelled")]
-        out["my_open_tasks"] = [compact({k: t.get(k) for k in ("id", "title", "due_date", "priority", "status")}) for t in mine[:20]]
+        mine, _ = _items(await _try(ctx, "/api/tasks", {"mine": True, "limit": 20}))
+        out["my_open_tasks"] = [compact({k: t.get(k) for k in ("id", "title", "due_date", "priority", "status")}) for t in mine]
     if ctx.can("maintenance"):
         out["service_requests"] = await _try(ctx, "/api/tickets/stats")
-    notes = await _try(ctx, "/api/notifications")
-    if isinstance(notes, list):
-        out["unread_notifications"] = [compact({k: n.get(k) for k in ("title", "body", "created_at")}) for n in notes if not n.get("read")][:15]
+    notes, _ = _items(await _try(ctx, "/api/notifications", {"unread": True, "limit": 15}))
+    out["unread_notifications"] = [compact({k: n.get(k) for k in ("title", "body", "created_at")}) for n in notes]
     return compact(out)
 
 
@@ -278,7 +274,7 @@ async def t_search(ctx: Ctx, a):
     async def one(k):
         rt = RECORD_TYPES[k]
         try:
-            res = await ctx.api("GET", rt["list"], {"q": q, **({"limit": 8} if k == "customers" else {})})
+            res = await ctx.api("GET", rt["list"], {"q": q, "limit": 8})
         except ToolError:
             return k, []
         items, _ = _items(res)
@@ -317,64 +313,81 @@ def _summarise(item):
     return out
 
 
-async def _fetch(ctx, rt, a, server_params=None):
-    lr = _route(ctx.request.app, "GET", rt["list"])
-    qp = _query_params(lr)
-    params = dict(server_params or {})
+MOST_ROWS = 3000  # read at most, when a filter or a sort has to be worked out here
+
+
+def _plan(ctx, rt, a):
+    """What the list can do by itself (its own filters, search and pages), and what is left to do here."""
+    qp, params, rest = _query_params(_route(ctx.request.app, "GET", rt["list"])), {}, {}
     if a.get("query") and "q" in qp:
         params["q"] = a["query"]
-    rest = {}
     for k, v in (a.get("filters") or {}).items():
         if k in qp and not isinstance(v, list) and v != "__empty":
             params[k] = v
         else:
             rest[k] = v
-    if "limit" in qp:
-        params["limit"] = 500
-    items, total = _items(await ctx.api("GET", rt["list"], params, branch=a.get("branch")))
+    return qp, params, rest
+
+
+async def _fetch(ctx, rt, a):
+    """All rows that fit, page by page: (rows, how many there are in all)."""
+    qp, params, rest = _plan(ctx, rt, a)
+    rows, total = _items(await ctx.api("GET", rt["list"], {**params, **({"limit": 500} if "limit" in qp else {})}, branch=a.get("branch")))
+    page = 1
+    while total and "page" in qp and len(rows) < min(total, MOST_ROWS):
+        page += 1
+        more, _ = _items(await ctx.api("GET", rt["list"], {**params, "limit": 500, "page": page}, branch=a.get("branch")))
+        if not more:
+            break
+        rows = rows + more
     if a.get("query") and "q" not in qp:
         ql = str(a["query"]).lower()
-        items = [it for it in items if ql in json.dumps(it, ensure_ascii=False, default=str).lower()]
+        rows = [it for it in rows if ql in json.dumps(it, ensure_ascii=False, default=str).lower()]
     if rest:
-        items = [it for it in items if _match(it, rest)]
-    return items
+        rows = [it for it in rows if _match(it, rest)]
+    return rows, total
 
 
 async def t_list(ctx: Ctx, a):
     rt = _rtype(ctx, a.get("type"))
-    items = await _fetch(ctx, rt, a)
-    df = a.get("date_field") or next((k for k in ("date", "due_date", "check_in", "scheduled_at", "issue_date", "start_date", "created_at")
-                                      if items and k in items[0]), "created_at")
-    if a.get("from") or a.get("to"):
-        lo, hi = a.get("from") or "", a.get("to") or "9999"
-        items = [it for it in items if lo <= str(it.get(df) or "")[:10] <= hi]
-    if a.get("sort"):
-        key = a["sort"].lstrip("-")
+    size, page = max(1, min(100, int(a.get("page_size") or 20))), max(1, int(a.get("page") or 1))
+    qp, params, rest = _plan(ctx, rt, a)
+    dates, df, partial = a.get("from") or a.get("to"), None, None
+    if "page" in qp and not rest and not dates and not a.get("sort") and (not a.get("query") or "q" in qp):
+        chunk, total = _items(await ctx.api("GET", rt["list"], {**params, "limit": size, "page": page}, branch=a.get("branch")))  # the list does it all
+    else:
+        items, there = await _fetch(ctx, rt, a)
+        partial = f"Looked through the first {MOST_ROWS} of {there} records; add a filter to be exact" if (there or 0) > MOST_ROWS else None
+        if dates:
+            df = a.get("date_field") or next((k for k in ("date", "due_date", "check_in", "scheduled_at", "issue_date", "start_date", "created_at")
+                                              if items and k in items[0]), "created_at")
+            lo, hi = a.get("from") or "", a.get("to") or "9999"
+            items = [it for it in items if it.get(df) and lo <= ist_day(it[df]) <= hi]
+        if a.get("sort"):
+            key = a["sort"].lstrip("-")
 
-        def sk(it):
-            v = it.get(key)
-            return (0, v, "") if isinstance(v, (int, float)) and not isinstance(v, bool) else (1, 0, str(v))
-        have = sorted((it for it in items if it.get(key) not in (None, "")), key=sk, reverse=a["sort"].startswith("-"))
-        items = have + [it for it in items if it.get(key) in (None, "")]
-    size = max(1, min(100, int(a.get("page_size") or 20)))
-    page = max(1, int(a.get("page") or 1))
-    chunk = items[(page - 1) * size: page * size]
+            def sk(it):
+                v = it.get(key)
+                return (0, v, "") if isinstance(v, (int, float)) and not isinstance(v, bool) else (1, 0, str(v))
+            have = sorted((it for it in items if it.get(key) not in (None, "")), key=sk, reverse=a["sort"].startswith("-"))
+            items = have + [it for it in items if it.get(key) in (None, "")]
+        chunk, total = items[(page - 1) * size: page * size], len(items)
     fields = a.get("fields")
     if fields:
-        chunk = [{k: v for k, v in it.items() if k in fields or k in ("id",) + CODE_FIELDS} for it in chunk]
+        chunk = [{k: v for k, v in it.items() if k in fields or k in ("id", *CODE_FIELDS)} for it in chunk]
     else:
         chunk = [_summarise(it) for it in chunk]
-    return {"type": a["type"], "total": len(items), "page": page, "page_size": size, "items": compact(chunk),
-            "more": len(items) > page * size or None, "date_field": df if (a.get("from") or a.get("to")) else None}
+    total = len(chunk) if total is None else total
+    return {"type": a["type"], "total": total, "page": page, "page_size": size, "items": compact(chunk), "more": total > page * size or None, "date_field": df, "note": partial}
 
 
 async def _find(ctx, rt, rid, typ):
     rid = str(rid).strip()
     if UUID_RE.match(rid) and rt["get"]:
         return rid, None
-    items = await _fetch(ctx, rt, {"query": rid})
+    items, _ = await _fetch(ctx, rt, {"query": rid})
     if not items and UUID_RE.match(rid):
-        items = await _fetch(ctx, rt, {})
+        items, _ = await _fetch(ctx, rt, {})
     low = rid.lower()
     hit = next((x for x in items if x.get("id") == rid or str(_code(x) or "").lower() == low
                 or any(str(x.get(k, "")).lower() == low for k in CODE_FIELDS)), None)
@@ -393,8 +406,8 @@ async def t_get(ctx: Ctx, a):
     out["related_screens"] = None
     if a.get("include_history") and ctx.can("audit"):
         try:
-            hist = await ctx.api("GET", "/api/audit", {"entity_id": rid})
-            out["history"] = [compact({k: h.get(k) for k in ("at", "user_name", "action", "details")}) for h in hist[:40]]
+            hist, _ = _items(await ctx.api("GET", "/api/audit", {"entity_id": rid, "limit": 40}))
+            out["history"] = [compact({k: h.get(k) for k in ("at", "user_name", "action", "details")}) for h in hist]
         except ToolError as ex:
             out["history"] = str(ex)
     if rt["related"]:
@@ -443,11 +456,7 @@ async def t_action(ctx: Ctx, a):
 
 
 def _report_list(ctx):
-    out = []
-    for k, (_, module, cols) in REPORTS.items():
-        if ctx.can(module) and (ctx.can(module, "e") or ctx.can("reports", "e")):
-            out.append({"report": k, "columns": cols})
-    return out
+    return [{"report": k, "columns": v[3]} for k, v in REPORTS.items() if may_download(ctx.user, k)]
 
 
 async def t_reports(ctx: Ctx, a):

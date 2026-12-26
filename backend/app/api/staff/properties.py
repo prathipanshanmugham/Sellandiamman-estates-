@@ -317,6 +317,8 @@ async def transition(pid: str, body: TransitionIn, user=Depends(require("propert
         raise HTTPException(422, "Use the verification action to verify a property")
     if not can_transition(cur, to):
         raise HTTPException(422, f"Cannot move from {cur} to {to}")
+    if to == "published" and user.get("_agent"):
+        raise HTTPException(403, "AI agents can't put a listing on the website. A person publishes it in the app.")
     if to not in P.next_steps(user, p):
         raise HTTPException(403, "You are not authorised to publish listings" if to == "published" else "You do not have permission for this action")
     upd, history = {"status": to}, None

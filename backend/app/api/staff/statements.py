@@ -5,12 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.access import can, require, staff_user
+from app.core.access import can, require, staff_user, takes_money
 from app.core.clock import today_str
 from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, contains
+from app.core.text import DATE, MONTH, contains, given
 from app.documents.pdf import inr
 from app.domain.money import r2
 from app.domain.rent import period_text
@@ -77,7 +77,7 @@ async def statement_pdf(oid: str, month: str, user=Depends(statement_reader)):
 
 
 @router.post("/owners/{oid}/statement/settle")
-async def settle_statement(oid: str, body: SettleIn, user=Depends(require("leases", "w"))):
+async def settle_statement(oid: str, body: SettleIn, user=Depends(takes_money)):
     st = await S.settle(await _owner(oid), body.month, user, body.leave_out)
     await _tell_owner(st, f"Statement ready: {period_text(st['month'])}")
     return S.view(st)
@@ -87,11 +87,12 @@ async def settle_statement(oid: str, body: SettleIn, user=Depends(require("lease
 async def list_statements(status: Optional[str] = None, month: Optional[str] = None, q: Optional[str] = None,
                           page: Page = Depends(paging), user=Depends(statement_reader)):
     """status: pending_manual_transfer, paid, carried_forward, nothing_due."""
-    f = {k: v for k, v in (("payout_status", status), ("month", month)) if v}
+    mine = S.seen_by(user)
+    f = {**mine, **given(payout_status=status, month=month)}
     if q:
-        f["$or"] = [{"owner_name": contains(q)}, {"code": contains(q)}, {"payout_reference": contains(q)}]
+        f = {"$and": [f, {"$or": [{k: contains(q)} for k in ("owner_name", "code", "payout_reference")]}]}
     out = await find_page("owner_statements", f, page, {"lines": 0, "by_branch": 0}, (("month", -1), ("created_at", -1)))
-    due = await db.owner_statements.aggregate([{"$match": {"payout_status": "pending_manual_transfer"}},
+    due = await db.owner_statements.aggregate([{"$match": {**mine, "payout_status": "pending_manual_transfer"}},
                                                {"$group": {"_id": None, "t": {"$sum": "$net_payable"}, "n": {"$sum": 1}}}]).to_list(1)
     return {**out, "to_pay": r2(due[0]["t"]) if due else 0, "to_pay_count": due[0]["n"] if due else 0}
 
@@ -99,13 +100,13 @@ async def list_statements(status: Optional[str] = None, month: Optional[str] = N
 @router.get("/owner-statements/waiting")
 async def waiting(month: str, user=Depends(statement_reader)):
     """Owners whose money or costs up to the end of this month are not in a statement yet."""
-    rows = await S.owners_to_settle(month)
+    rows = await S.owners_to_settle(month, user)
     return {"month": month, "owners": rows, "net_payable": r2(sum(max(0, r["net_payable"]) for r in rows)),
             "management_fee": r2(sum(r["management_fee"] for r in rows))}
 
 
 @router.post("/owner-statements/settle")
-async def settle_many(body: SettleManyIn, user=Depends(require("leases", "w"))):
+async def settle_many(body: SettleManyIn, user=Depends(takes_money)):
     """Closes a month for many owners. One that cannot be closed does not stop the others."""
     done, failed = [], []
     for oid in dict.fromkeys(body.owner_ids):

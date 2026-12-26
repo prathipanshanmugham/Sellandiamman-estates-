@@ -54,34 +54,71 @@ KINDS = ["rental_income", "land_bank", "development", "short_stay", "commercial_
 DIST_KINDS = ["rental_income", "profit_share", "interest", "capital_return"]
 
 
-def valuation_at(project, on):
-    vals = sorted([v for v in project.get("valuations") or [] if v["date"] <= on], key=lambda v: v["date"])
-    return vals[-1]["value"] if vals else None
+# ---------------- What a holding is worth ----------------
+# Money joins a project at the price of the day, like units of a fund: a later investor neither gains nor loses from
+# what happened before, and an exit takes only its own units out. A valuation covers everything received up to its day.
+def _events(project, investments, distributions):
+    ev = [(i["date"], 0, "in", i["id"], float(i["amount"])) for i in investments]
+    ev += [(i["exit_date"], 1, "out", i["id"], float(i.get("exit_amount") or 0)) for i in investments if i.get("status") == "exited" and i.get("exit_date")]
+    returned = {}
+    for d in distributions:
+        if d["kind"] == "capital_return":
+            returned[d["date"]] = returned.get(d["date"], 0) + float(d["gross"])
+    ev += [(day, 2, "returned", None, amount) for day, amount in returned.items()]
+    ev += [(v["date"], 3, "value", None, float(v["value"])) for v in project.get("valuations") or []]
+    return sorted(ev, key=lambda e: e[:2])
+
+
+def worth(project, investments, distributions, days):
+    """For each day (oldest first): ({investment: value}, {investment: share %}, value of the project)."""
+    events, k, units, value, out = _events(project, investments, distributions), 0, {}, 0.0, []
+    for day in days:
+        while k < len(events) and events[k][0] <= day:
+            _, _, what, iid, amount = events[k]
+            total = sum(units.values())
+            if what == "in":
+                units[iid] = amount * total / value if total and value > 0 else amount
+                value += amount
+            elif what == "out":
+                units.pop(iid, None)
+                value = max(0.0, value - amount) if units else 0.0
+            elif what == "returned":
+                value = max(0.0, value - amount)
+            else:
+                value = amount if units else 0.0
+            k += 1
+        total = sum(units.values())
+        out.append(({i: r2(value * u / total) for i, u in units.items()} if total else {},
+                    {i: r2(u / total * 100) for i, u in units.items()} if total else {}, r2(value)))
+    return out
 
 
 def holding_values(project, investments, distributions, on=None):
-    """Per active/exited investment: share of the project, current value, payouts and XIRR."""
+    """Every investment made by a day, as it stood on that day: share, value, payouts, gain and yearly return.
+    -> ({investment: {...}}, capital still invested, value of the project)"""
     on = on or today_ist().isoformat()
-    active = [i for i in investments if i["status"] == "active" and i["date"] <= on]
-    capital = sum(i["amount"] for i in active)
-    val = valuation_at(project, on)
-    value = val if val is not None else capital
-    out = {}
+    (values, shares, value), = worth(project, investments, distributions, [on])
+    paid, out, capital = {}, {}, 0.0
+    for d in distributions:
+        if d["date"] <= on:
+            paid.setdefault(d["investment_id"], []).append(d)
     for i in investments:
-        share = (i["amount"] / capital) if i["status"] == "active" and capital else 0
-        cur = r2(value * share) if i["status"] == "active" else 0.0
-        ds = [d for d in distributions if d["investment_id"] == i["id"]]
-        paid = r2(sum(d["gross"] for d in ds))
+        if i["date"] > on:
+            continue
+        exited = i.get("status") == "exited" and (i.get("exit_date") or "9999") <= on
+        ds, got = paid.get(i["id"], []), float(i.get("exit_amount") or 0) if exited else 0.0
+        gross, cur = r2(sum(d["gross"] for d in ds)), 0.0 if exited else values.get(i["id"], 0.0)
         flows = [(date.fromisoformat(i["date"]), -i["amount"])] + [(date.fromisoformat(d["date"]), d["gross"]) for d in ds]
-        if i["status"] == "exited" and i.get("exit_date"):
-            flows.append((date.fromisoformat(i["exit_date"]), i.get("exit_amount") or 0))
+        if exited:
+            flows.append((date.fromisoformat(i["exit_date"]), got))
         elif cur:
             flows.append((date.fromisoformat(on), cur))
-        gain = r2(cur + paid + (i.get("exit_amount") or 0) - i["amount"])
-        out[i["id"]] = {"share_pct": r2(share * 100), "current_value": cur, "distributions": paid,
+        capital += 0 if exited else i["amount"]
+        out[i["id"]] = {"status": "exited" if exited else "active", "share_pct": 0 if exited else shares.get(i["id"], 0), "current_value": cur,
+                        "exit_date": i.get("exit_date") if exited else None, "exit_amount": got or None, "distributions": gross,
                         "net_distributions": r2(sum(d["net"] for d in ds)), "tds": r2(sum(d.get("tds") or 0 for d in ds)),
-                        "gain": gain, "xirr": xirr(flows), "flows": flows}
-    return out, capital, value
+                        "gain": r2(cur + gross + got - i["amount"]), "xirr": xirr(flows), "flows": flows}
+    return out, r2(capital), value
 
 
 def fy_start(on):
@@ -99,12 +136,12 @@ def month_ends(start, end):
         d = nxt
 
 
-def split_pro_rata(total, active):
-    """Splits a payout across active investments by amount; the last one takes the rounding difference."""
-    cap = sum(i["amount"] for i in active)
+def split_pro_rata(total, parts):
+    """Splits a payout by share: [(investment, share)] -> [(investment, amount)]. The last one takes the rounding difference."""
+    whole = sum(share for _, share in parts)
     out, given = [], 0.0
-    for k, i in enumerate(active):
-        part = r2(total - given) if k == len(active) - 1 else r2(total * i["amount"] / cap)
+    for k, (i, share) in enumerate(parts):
+        part = r2(total - given) if k == len(parts) - 1 else r2(total * share / whole)
         given = r2(given + part)
         out.append((i, part))
     return out

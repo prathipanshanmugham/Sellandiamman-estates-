@@ -93,6 +93,17 @@ def rent_position(schedule, today):
             if coming else None, "to_refund": over}
 
 
+def unpaid_from(schedule):
+    """Due date of the oldest month that is not fully paid. Kept on the lease, so late rent is found without going
+    through every month of every lease."""
+    return min((s["due_date"] for s in schedule if balance_of(s) > 0), default=None)
+
+
+def months_of(schedule):
+    """What is saved on a lease whenever its months change."""
+    return {"schedule": schedule, "unpaid_from": unpaid_from(schedule)}
+
+
 def allocate(schedule, amount, period=None):
     """Spreads a payment over unpaid months: the chosen month first, then the oldest. Returns [(period, amount)]."""
     open_ = [s for s in schedule if balance_of(s) > 0]

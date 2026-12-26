@@ -7,8 +7,8 @@ from app.core.clock import now_iso
 from app.core.db import db
 from app.core.files import IMAGE_TYPES, save_upload
 from app.core.ids import new_id
-from app.core.settings import clear_settings_cache
 from app.domain.site_defaults import DEFAULT_SITE, SECTION_TYPES
+from app.services import catalogue
 from app.services.site import KEEP_VERSIONS, clean, published
 
 router = APIRouter()
@@ -41,7 +41,7 @@ async def publish(user=Depends(require("cms", "p"))):
     old = await db.site_versions.find({}, {"_id": 0, "id": 1}).sort("published_at", -1).skip(KEEP_VERSIONS).to_list(1000)
     if old:
         await db.site_versions.delete_many({"id": {"$in": [o["id"] for o in old]}})
-    clear_settings_cache()
+    catalogue.changed()
     await audit(user, "website_published", "cms", "site")
     return {"ok": True}
 
@@ -64,7 +64,7 @@ async def restore(vid: str, user=Depends(require("cms", "w"))):
 
 @router.post("/cms/media")
 async def upload_media(file: UploadFile = File(...), user=Depends(require("cms", "w"))):
-    saved = await save_upload(file, IMAGE_TYPES, 5 * 1024 * 1024)
+    saved = await save_upload(file, IMAGE_TYPES, 12 * 1024 * 1024)
     d = {"id": new_id(), **saved, "entity_type": "site", "entity_id": "site", "doc_type": "photo", "version": 1, "is_latest": True,
          "public_approved": True, "uploaded_by": user["id"], "uploaded_by_name": user["name"], "created_at": now_iso()}
     await db.documents.insert_one(dict(d))

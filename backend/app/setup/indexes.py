@@ -1,76 +1,87 @@
-"""Database indexes."""
+"""Database indexes: one for every way the app looks things up."""
+import asyncio
 
+from pymongo.errors import OperationFailure
+
+from app.core.config import logger
 from app.core.db import db
+
+UP, DOWN = 1, -1
+DAY = 86400
+# Every record has an id that is unique in its collection.
+WITH_ID = ("users", "branches", "locations", "properties", "owners", "customers", "leads", "deals", "site_visits", "agreements", "documents", "leases", "lease_charges",
+           "charge_payments", "payment_notices", "owner_statements", "work_orders", "vendors", "tickets", "bookings", "stay_channels", "stay_blocks", "invoices", "expenses",
+           "ledger_entries", "approvals", "tasks", "investors", "inv_projects", "investments", "distributions", "posts", "site_content", "site_versions", "campaigns",
+           "vault_items", "vault_history", "ai_agents", "migrations")
+# {collection: [fields]}: a name, or a tuple of names; "-" in front means newest first.
+LOOKUPS = {
+    "users": ["owner_id", "customer_id", "investor_id", ("role", "active"), "branch_ids"],
+    "sessions": ["user_id"], "login_attempts": ["identifier"], "password_reset_tokens": ["token_hash", "user_id"],
+    "locations": [("kind", "city", "name")],
+    "properties": [("status", "city", "transaction"), ("branch_id", "-created_at"), "owner_id", "assigned_agent", "assigned_manager", "submission_key"],
+    "owners": ["phone", "customer_id", "-created_at"],
+    "customers": ["phone", "alt_phone", "email", ("branch_id", "-created_at"), "-created_at", "rm_id", "tags"],
+    "leads": ["phone", ("stage", "assigned_to"), ("assigned_to", "stage"), ("branch_id", "-last_enquiry_at"), "-last_enquiry_at", "customer_id", "-created_at", "-closed_at",
+              "campaign_id"],
+    "lead_activities": [("lead_id", "-created_at"), "-created_at"],
+    "deals": [("stage", "assigned_to"), ("branch_id", "-created_at"), "lead_id", "property_id", "customer_id", "buyer_phone", "-closed_at", "-created_at"],
+    "site_visits": [("status", "scheduled_at"), ("agent_id", "scheduled_at"), "lead_id", "property_id"],
+    "agreements": [("entity_type", "entity_id"), ("branch_id", "-created_at")],
+    "documents": [("entity_type", "entity_id", "is_latest"), ("is_latest", "-created_at"), ("is_latest", "expiry_date"), "uploaded_by"],
+    "leases": [("status", "end_date"), ("branch_id", "status"), "unpaid_from", "property_id", "owner_id", "customer_id", "manager_id"],
+    "rent_payments": [("owner_id", "date"), ("lease_id", "-date"), "statement_id", "batch_id", ("branch_id", "date"), "date"],
+    "deposit_movements": ["lease_id"],
+    "lease_charges": [("lease_id", "-due_date"), ("status", "due_date"), "owner_id", "customer_id", "branch_id"],
+    "charge_payments": [("owner_id", "date"), "lease_id", "charge_id", "statement_id"],
+    "payment_notices": [("status", "created_at"), ("lease_id", "status")],
+    "owner_statements": [("payout_status", "-month"), "-month"],
+    "work_orders": [("status", "due_date"), ("branch_id", "status"), "property_id", "vendor_id", "ticket_id", "completed_on", "statement_id", "-created_at"],
+    "tickets": [("branch_id", "status", "-last_message_at"), ("status", "due_at"), "customer_id", "owner_id", "investor_id", "raised_by.user_id", "property_id", "lease_id"],
+    "bookings": [("property_id", "check_in"), ("status", "check_in"), ("branch_id", "check_in"), ("channel_id", "channel_uid"), "customer_id", "check_out", "statement_id",
+                 ("owner_id", "settled")],
+    "booking_nights": ["booking_id"], "stay_channels": ["property_id"], "stay_blocks": [("property_id", "start"), "channel_id"],
+    "invoices": [("status", "due_date"), ("branch_id", "-issue_date"), "customer_id", "-issue_date"], "payments": ["invoice_id", "date"], "credit_notes": ["invoice_id"],
+    "expenses": [("branch_id", "-date"), "-date", ("owner_id", "date"), "statement_id"],
+    "ledger_entries": [("ledger", "-day"), ("branch_id", "-day"), ("ref_type", "ref_id"), "-day", "account"],
+    "approvals": [("status", "-created_at"), "entity_id"], "tasks": [("assigned_to", "status", "due_date"), ("status", "due_date"), "related_id", "branch_id"],
+    "notifications": [("user_id", "-created_at"), ("user_id", "read")],
+    "investments": [("investor_id", "project_id"), "project_id"], "distributions": [("investor_id", "-date"), "project_id", "investment_id", "batch_id"],
+    "investors": ["phone", "customer_id"], "posts": ["slug", ("status", "-published_at")], "campaigns": ["code"],
+    "audit_logs": [("entity", "-at"), "entity_id", "-at", ("user_id", "-at")],
+    "vault_history": [("item_id", "-at")], "ai_agent_calls": [("agent_id", "-at"), "at"],
+}
+UNIQUE = {
+    "users": [("email", "role")], "sessions": ["sid"], "notifications": ["dedupe_key"], "payments": ["idempotency_key"], "rent_payments": ["idempotency_key"],
+    "deposit_movements": ["idempotency_key"], "charge_payments": ["idempotency_key"], "payment_notices": ["idempotency_key"], "owner_statements": [("owner_id", "month")],
+    "booking_nights": [("property_id", "night")], "tickets": ["code"], "stay_channels": ["export_token"], "ai_agents": ["key_hash"],
+}
+# Kept for a while, then removed by the database: {collection: (field, seconds)}
+EXPIRE = {"sessions": ("expires_at", 0), "password_reset_tokens": ("expires_at", 0), "request_keys": ("at", 400 * DAY)}
+# Rules of earlier versions that would now be in the way.
+OUTDATED = {"users": ["email_1"]}
+
+
+def _keys(spec):
+    return [(f.lstrip("-"), DOWN if f.startswith("-") else UP) for f in ((spec,) if isinstance(spec, str) else spec)]
+
+
+async def _make(coll, spec, **options):
+    try:
+        await db[coll].create_index(_keys(spec), **options)
+    except OperationFailure as e:  # an index of the same fields with other settings is already there
+        logger.warning("Index %s on %s: %s", spec, coll, e)
 
 
 async def ensure_indexes():
-    if (await db.users.index_information()).get("email_1", {}).get("unique"):  # one address may now open several portals
-        await db.users.drop_index("email_1")
-    await db.users.create_index([("email", 1), ("role", 1)], unique=True)
-    await db.users.create_index("id", unique=True)
-    await db.users.create_index("owner_id", sparse=True)
-    await db.sessions.create_index("sid", unique=True)
-    await db.sessions.create_index("expires_at", expireAfterSeconds=0)
-    await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
-    await db.login_attempts.create_index("identifier")
-    await db.notifications.create_index("dedupe_key", unique=True)
-    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
-    await db.payments.create_index("idempotency_key", unique=True)
-    await db.rent_payments.create_index("idempotency_key", unique=True)
-    await db.rent_payments.create_index([("owner_id", 1), ("period", 1)])
-    await db.deposit_movements.create_index("idempotency_key", unique=True)
-    await db.owner_statements.create_index([("owner_id", 1), ("month", 1)], unique=True)
-    for c in ("properties", "leads", "deals", "owners", "leases", "bookings", "invoices", "work_orders", "documents",
-              "ledger_entries", "tasks", "approvals", "expenses", "vendors", "posts", "site_visits"):
-        await db[c].create_index("id", unique=True)
-    await db.properties.create_index("listing_id", sparse=True)
-    await db.invoices.create_index("deal_id", unique=True, partialFilterExpression={"deal_id": {"$type": "string"}})
-    await db.properties.create_index([("status", 1), ("city", 1), ("transaction", 1)])
-    await db.properties.create_index("owner_id")
-    await db.leads.create_index("phone")
-    await db.leads.create_index([("stage", 1), ("assigned_to", 1)])
-    await db.ledger_entries.create_index([("ledger", 1), ("posted_at", -1)])
-    await db.audit_logs.create_index([("entity", 1), ("at", -1)])
-    await db.bookings.create_index([("property_id", 1), ("check_in", 1)])
-    await db.booking_nights.create_index([("property_id", 1), ("night", 1)], unique=True)
-    await db.booking_nights.create_index("booking_id")
-    await db.site_visits.create_index([("status", 1), ("scheduled_at", 1)])
-    await db.posts.create_index("slug")
-    await db.posts.create_index([("status", 1), ("published_at", -1)])
-    for c in ("branches", "customers", "locations", "stay_channels", "stay_blocks", "investors", "inv_projects", "investments",
-              "distributions", "agreements", "site_versions"):
-        await db[c].create_index("id", unique=True)
-    await db.ai_agents.create_index("id", unique=True)
-    await db.ai_agents.create_index("key_hash", unique=True)
-    await db.ai_agent_calls.create_index([("agent_id", 1), ("at", -1)])
-    await db.ai_agent_calls.create_index("at")
-    await db.customers.create_index("phone")
-    await db.customers.create_index([("branch_id", 1), ("created_at", -1)])
-    await db.locations.create_index([("kind", 1), ("city", 1), ("name", 1)])
-    await db.stay_channels.create_index("export_token", unique=True)
-    await db.stay_channels.create_index("property_id")
-    await db.stay_blocks.create_index([("property_id", 1), ("start", 1)])
-    await db.bookings.create_index([("channel_id", 1), ("channel_uid", 1)])
-    await db.investments.create_index([("investor_id", 1), ("project_id", 1)])
-    await db.distributions.create_index([("investor_id", 1), ("date", -1)])
-    await db.agreements.create_index([("entity_type", 1), ("entity_id", 1)])
-    await db.site_content.create_index("id", unique=True)
-    await db.migrations.create_index("id", unique=True)
-    for c in ("leads", "properties", "leases", "bookings", "invoices", "ledger_entries", "expenses", "deals", "work_orders"):
-        await db[c].create_index("branch_id")
-    # Round 5: customer portals, tickets, tenant bills, password vault
-    for c in ("tickets", "lease_charges", "charge_payments", "payment_notices", "vault_items", "vault_history"):
-        await db[c].create_index("id", unique=True)
-    await db.tickets.create_index("code", unique=True)
-    await db.tickets.create_index([("branch_id", 1), ("status", 1), ("last_message_at", -1)])
-    await db.tickets.create_index("customer_id", sparse=True)
-    await db.tickets.create_index("owner_id", sparse=True)
-    await db.tickets.create_index("raised_by.user_id")
-    await db.lease_charges.create_index([("lease_id", 1), ("due_date", -1)])
-    await db.lease_charges.create_index("owner_id")
-    await db.charge_payments.create_index("idempotency_key", unique=True)
-    await db.charge_payments.create_index([("owner_id", 1), ("month", 1)])
-    await db.payment_notices.create_index("idempotency_key", unique=True)
-    await db.payment_notices.create_index([("lease_id", 1), ("status", 1)])
-    await db.users.create_index("customer_id", sparse=True)
-    await db.vault_history.create_index([("item_id", 1), ("at", -1)])
+    for coll, names in OUTDATED.items():
+        have = await db[coll].index_information()
+        for name in names:
+            if have.get(name, {}).get("unique"):  # one address may now open several portals
+                await db[coll].drop_index(name)
+    jobs = [_make(c, "id", unique=True) for c in WITH_ID]
+    jobs += [_make(c, spec, unique=True) for c, specs in UNIQUE.items() for spec in specs]
+    jobs += [_make(c, spec) for c, specs in LOOKUPS.items() for spec in specs]
+    jobs += [_make(c, field, expireAfterSeconds=seconds) for c, (field, seconds) in EXPIRE.items()]
+    jobs += [_make("properties", "listing_id", sparse=True), _make("invoices", "deal_id", unique=True, partialFilterExpression={"deal_id": {"$type": "string"}})]
+    for i in range(0, len(jobs), 20):
+        await asyncio.gather(*jobs[i:i + 20])

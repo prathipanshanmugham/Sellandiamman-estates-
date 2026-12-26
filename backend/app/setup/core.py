@@ -34,11 +34,9 @@ async def seed_core():
         "phone": "+91 00000 00000", "whatsapp": "", "email": "info@example.com",
         "address": "[Head office address], Perundurai, Tamil Nadu", "gstin": "", "gst_enabled": False, "gst_rate": 0,
         "rera_no": "", "social": {}, "cities": [b["city"] for b in BRANCHES], "localities": [], "invoice_due_days": 15,
-        "approvals": {"commission_change": True, "refunds": True, "write_offs": True},
+        "approvals": {"commission_change": True, "ledger_reversal": True, "credit_note": True, "refunds": True},
         "demo_mode": os.environ.get("SEED_DEMO") == "true", "office_hours": "Mon–Sat, 9:30 AM – 6:30 PM",
-        "hero_title": "Property services for Erode & Perundurai",
-        "hero_subtitle": "Buy, sell, rent, lease and professionally managed homes, land and industrial spaces.",
-        "announcement": "", "testimonials": [], "mfa_required_roles": [], "email_notifications": False,
+        "mfa_required_roles": [], "email_notifications": False,
         "map_center": {"lat": 11.36, "lng": 77.68, "zoom": 9}, "agreement_signatory": "", "targets": {}}}, upsert=True)
     # settings added after the first release
     await db.settings.update_one({"id": "company", "map_center": {"$exists": False}},
@@ -78,7 +76,7 @@ async def seed_branches():
 
 async def seed_locations():
     """Town and locality list (used for search, location pages and branch routing) from the branches and every property."""
-    for b in await db.branches.find({}, {"_id": 0}).to_list(100):
+    async for b in db.branches.find({}, {"_id": 0}):
         c = await ensure_place(b["city"], branch_id=b["id"])
         if c and (not c.get("branch_id") or not c.get("district")):
             await db.locations.update_one({"id": c["id"]}, {"$set": {"branch_id": c.get("branch_id") or b["id"], "district": c.get("district") or b.get("district")}})
@@ -97,7 +95,7 @@ async def seed_locations():
 
 
 async def seed():
-    from app.setup.demo import seed_demo
+    from app.setup.demo import seed_demo  # these two use the services, which are loaded after this module
     from app.setup.migrations import migrate
     await ensure_indexes()
     await seed_core()

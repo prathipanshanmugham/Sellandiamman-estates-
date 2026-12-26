@@ -12,7 +12,7 @@ from app.core.ids import new_id, next_code
 from app.core.once import only_once
 from app.documents.pdf import inr
 from app.domain.money import r2
-from app.domain.rent import add_paid, allocate, period_text, rent_position
+from app.domain.rent import add_paid, allocate, months_of, period_text, rent_position
 from app.services.ledger import post_ledger
 
 BUSY = "Someone else is changing this lease. Please try again."
@@ -37,7 +37,7 @@ async def move_balance(lid, change, extra=None):
         lease = await db.leases.find_one({"id": lid}, {"_id": 0})
         new = change(lease)
         r = await db.leases.update_one({"id": lid, "schedule": lease["schedule"]},
-                                       {"$set": {"schedule": new, "updated_at": now_iso(), **(extra or {})}})
+                                       {"$set": {**months_of(new), "updated_at": now_iso(), **(extra or {})}})
         if r.matched_count:
             return lease, new
     raise HTTPException(409, BUSY)

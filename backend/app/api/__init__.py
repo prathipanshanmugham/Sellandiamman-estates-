@@ -2,6 +2,7 @@
 from app.ai import server as ai_server
 from app.api import auth
 from app.api.portal import buyer, investor, owner, requests, tenant
+from app.api.portal import documents as portal_documents
 from app.api.public import enquiries, files, listings, seo, share, stays
 from app.api.public import site as public_site
 from app.api.staff import (
@@ -51,7 +52,7 @@ MODULES = [
     finance, investors, reports,
     site, posts, campaigns, branches, team, users, vault, ai_agents, settings,
     # customers
-    owner, tenant, buyer, investor, requests,
+    owner, tenant, buyer, investor, requests, portal_documents,
     # AI apps
     ai_server,
 ]

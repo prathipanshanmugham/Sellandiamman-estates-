@@ -1,7 +1,7 @@
 """CEO dashboard and its downloads."""
 import csv
 import io
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,34 +13,37 @@ from app.core.clock import today_ist
 from app.core.db import db
 from app.core.settings import get_settings
 from app.documents.ceo_report import report_pdf_bytes, show_value
-from app.services.health import _d, compute
+from app.services.figures import ceo
 
 router = APIRouter()
 
 
 def _range(frm, to):
     t = today_ist()
-    to = to or t.isoformat()
-    frm = frm or (t - timedelta(days=89)).isoformat()
-    if frm > to:
+    try:
+        b = date.fromisoformat(to) if to else t
+        a = date.fromisoformat(frm) if frm else t - timedelta(days=89)
+    except ValueError:
+        raise HTTPException(422, "Use dates as YYYY-MM-DD")
+    if a > b:
         raise HTTPException(422, "The start date is after the end date")
-    if (_d(to) - _d(frm)).days > 731:
+    if (b - a).days > 731:
         raise HTTPException(422, "Choose at most two years")
-    return frm, to
+    return a.isoformat(), b.isoformat()
 
 
 @router.get("/ceo/dashboard")
 async def dashboard(frm: Optional[str] = None, to: Optional[str] = None, branch: Optional[str] = None, city: Optional[str] = None,
                     locality: Optional[str] = None, user=Depends(require("ceo", "r"))):
     frm, to = _range(frm, to)
-    return await compute(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
+    return await ceo(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
 
 
 @router.get("/ceo/report.csv")
 async def report_csv(frm: Optional[str] = None, to: Optional[str] = None, branch: Optional[str] = None, city: Optional[str] = None,
                      locality: Optional[str] = None, user=Depends(require("ceo", "e"))):
     frm, to = _range(frm, to)
-    d = await compute(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
+    d = await ceo(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Section", "Item", "Value", "Score", "Status", "Target", "Detail"])
@@ -64,7 +67,7 @@ async def report_pdf(frm: Optional[str] = None, to: Optional[str] = None, branch
                      locality: Optional[str] = None, user=Depends(require("ceo", "e"))):
     frm, to = _range(frm, to)
     br = branch or REQ_BRANCH.get()
-    d = await compute(user, frm, to, br, city, locality)
+    d = await ceo(user, frm, to, br, city, locality)
     bname = (await db.branches.find_one({"id": br}, {"_id": 0, "name": 1}) or {}).get("name") if br and br != "all" else None
     label = " · ".join(x for x in [f"Branch: {bname}" if bname else "All branches you can see", f"Town: {city}" if city else "",
                                    f"Locality: {locality}" if locality else "", f"Compared with {d['period']['prev_from']} to {d['period']['prev_to']}"] if x)

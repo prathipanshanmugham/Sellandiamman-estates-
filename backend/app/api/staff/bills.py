@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.access import require
+from app.core.access import require, takes_money
 from app.core.audit import audit
 from app.core.clock import now_iso, today_str
 from app.core.db import db
@@ -109,7 +109,7 @@ async def add_charge(lid: str, body: ChargeIn, user=Depends(require("leases", "w
 
 
 @router.post("/charges/{cid}/pay")
-async def pay_charge(cid: str, body: ChargePayIn, user=Depends(require("leases", "w"))):
+async def pay_charge(cid: str, body: ChargePayIn, user=Depends(takes_money)):
     c = await charge_or_404(cid, user)
     p, status = await pay_bill(c, body.amount, body.method, body.date, body.idempotency_key, user, body.reference)
     await notify(await tenant_user_ids(c), f"Payment received: {c['label']}", inr(p["amount"]), "/tenant/bills", dedupe=f"billpay:{p['id']}")
@@ -173,7 +173,7 @@ def _parts(n):
 
 
 @router.post("/payment-notices/{nid}/confirm")
-async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(require("leases", "w"))):
+async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(takes_money)):
     """The money has arrived: records it exactly as if staff had entered the payment, rent first and then the bills."""
     n = await notice_or_404(nid, user)
     lease = await lease_or_404(n["lease_id"], user)
@@ -207,7 +207,7 @@ async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(require("leases
 
 
 @router.post("/payment-notices/{nid}/reject")
-async def reject_notice(nid: str, body: ReasonIn, user=Depends(require("leases", "w"))):
+async def reject_notice(nid: str, body: ReasonIn, user=Depends(takes_money)):
     n = await notice_or_404(nid, user)
     await db.payment_notices.update_one({"id": nid, "status": "pending"}, {"$set": {
         "status": "rejected", "reason": body.reason, "handled_by": user["name"], "handled_at": now_iso()}})

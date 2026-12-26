@@ -186,7 +186,7 @@ async def timeline(c, user, limit=300):
     ev += [{"at": v.get("scheduled_at"), "kind": "site_visit", "title": f"Visit {v['status']} · {v.get('property_code')} {v.get('property_title')}",
             "link": f"/erp/leads/{v['lead_id']}"} for v in visits]
     ev += [{"at": d.get("closed_at") or d["created_at"], "kind": "deal", "title": f"Deal {d['code']} · {d['stage']}", "link": f"/erp/deals/{d['id']}"} for d in deals]
-    ev += [{"at": x["created_at"], "kind": "lease", "title": f"Lease {x['code']} · {x['property_title']}", "link": f"/erp/leases?open={x['id']}"} for x in leases]
+    ev += [{"at": x["created_at"], "kind": "lease", "title": f"Lease {x['code']} · {x['property_title']}", "link": f"/erp/leases/{x['id']}"} for x in leases]
     ev += [{"at": p["date"], "kind": "rent", "title": f"Rent {p['period']} paid · {p['receipt_no']}", "amount": p["amount"]} for p in rents]
     ev += [{"at": b["check_in"], "kind": "stay", "title": f"Stay {b['code']} · {b['property_title']} ({b['nights']} nights, {b['platform']})",
             "amount": b.get("gross"), "link": f"/erp/short-stay?booking={b['id']}"} for b in bookings]

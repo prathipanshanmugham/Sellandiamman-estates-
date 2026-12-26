@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from app.core.access import SECRET_FIELDS, forget_account, public_user, require, staff_user
 from app.core.audit import audit
 from app.core.db import db
-from app.core.roles import PORTAL_ROLES, ROLES
+from app.core.paging import Page, find_page, paging
+from app.core.roles import PERMS, PORTAL_ROLES, ROLES
 from app.core.text import DATE, contains
 from app.services.logins import UserIn, check_branches, check_grant, check_manager, create_account, end_sessions, issue_link, set_active
 
@@ -35,18 +36,19 @@ async def roles(user=Depends(staff_user)):
 
 @router.get("/users/lite")
 async def users_lite(user=Depends(staff_user)):
-    """Active staff, for choosing who does what."""
-    return await db.users.find({"active": True, "role": {"$nin": PORTAL_ROLES}},
+    """Active staff and the areas each may work in, for choosing who does what."""
+    rows = await db.users.find({"active": True, "role": {"$nin": PORTAL_ROLES}},
                                {"_id": 0, "id": 1, "name": 1, "role": 1, "branch_ids": 1, "designation": 1}).sort("name", 1).to_list(1000)
+    return [{**u, "role_label": ROLES.get(u["role"]), "works_on": [m for m, rights in PERMS[u["role"]].items() if "w" in rights]} for u in rows]
 
 
 @router.get("/users")
-async def list_users(kind: Optional[str] = None, q: Optional[str] = None, user=Depends(require("users", "r"))):
+async def list_users(kind: Optional[str] = None, q: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("users", "r"))):
     """kind=staff or kind=customers narrows the list."""
     f = {"staff": {"role": {"$nin": PORTAL_ROLES}}, "customers": {"role": {"$in": PORTAL_ROLES}}}.get(kind, {})
     if q:
         f = {**f, "$or": [{"name": contains(q)}, {"email": contains(q)}, {"phone": contains(q)}]}
-    return await db.users.find(f, SECRET_FIELDS).sort("created_at", 1).to_list(2000)
+    return await find_page("users", f, page, {k: v for k, v in SECRET_FIELDS.items() if k != "_id"}, (("active", -1), ("name", 1)))
 
 
 @router.post("/users")
