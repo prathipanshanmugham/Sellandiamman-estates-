@@ -1,0 +1,45 @@
+"""Uploads (checked by content, not just by name) and short-lived links to private files."""
+import asyncio
+import re
+from datetime import timedelta
+
+import jwt
+from fastapi import HTTPException, UploadFile
+
+from app.core.clock import now
+from app.core.config import JWT_ALG, JWT_SECRET, UPLOAD_DIR
+from app.core.ids import new_id
+
+LINK_MINUTES = 5
+
+MAGIC = {
+    "application/pdf": [b"%PDF"],
+    "image/jpeg": [b"\xff\xd8\xff"],
+    "image/png": [b"\x89PNG"],
+    "image/webp": [b"RIFF"],
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [b"PK"],
+}
+IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp")
+DOC_TYPES = tuple(MAGIC.keys())
+
+
+async def save_upload(file: UploadFile, allowed=DOC_TYPES, max_bytes=10 * 1024 * 1024):
+    data = await file.read()
+    ctype = file.content_type or ""
+    if ctype not in allowed:
+        raise HTTPException(422, f"File type not allowed: {ctype or 'unknown'}")
+    if len(data) > max_bytes:
+        raise HTTPException(422, f"File too large (max {max_bytes // (1024 * 1024)} MB)")
+    if not data or not any(data.startswith(m) for m in MAGIC[ctype]):
+        raise HTTPException(422, "File content does not match its type")
+    stored = new_id()
+    await asyncio.to_thread((UPLOAD_DIR / stored).write_bytes, data)
+    return {"stored_name": stored, "size": len(data), "content_type": ctype,
+            "original_name": re.sub(r"[^\w.\- ]", "_", file.filename or "file")[:120]}
+
+
+def file_link(doc_id, user_id):
+    """A link that opens one document for five minutes."""
+    token = jwt.encode({"doc": doc_id, "uid": user_id, "typ": "file", "exp": now() + timedelta(minutes=LINK_MINUTES)},
+                       JWT_SECRET, algorithm=JWT_ALG)
+    return {"url": f"/api/files/{token}", "expires_in": LINK_MINUTES * 60}

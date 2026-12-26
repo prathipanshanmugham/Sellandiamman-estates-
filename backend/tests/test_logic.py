@@ -4,8 +4,11 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import (calc_commission, calc_invoice, calc_shortstay, calc_owner_statement, can_transition,  # noqa: E402
-                   ranges_overlap)
+from app.domain.commission import calc_commission  # noqa: E402
+from app.domain.listings import can_transition  # noqa: E402
+from app.domain.money import calc_invoice  # noqa: E402
+from app.domain.rent import calc_owner_statement  # noqa: E402
+from app.domain.stays import calc_shortstay, ranges_overlap  # noqa: E402
 
 
 def test_percent_commission_is_commission_not_sale_value():

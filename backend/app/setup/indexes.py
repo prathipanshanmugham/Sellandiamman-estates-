@@ -1,0 +1,76 @@
+"""Database indexes."""
+
+from app.core.db import db
+
+
+async def ensure_indexes():
+    if (await db.users.index_information()).get("email_1", {}).get("unique"):  # one address may now open several portals
+        await db.users.drop_index("email_1")
+    await db.users.create_index([("email", 1), ("role", 1)], unique=True)
+    await db.users.create_index("id", unique=True)
+    await db.users.create_index("owner_id", sparse=True)
+    await db.sessions.create_index("sid", unique=True)
+    await db.sessions.create_index("expires_at", expireAfterSeconds=0)
+    await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
+    await db.login_attempts.create_index("identifier")
+    await db.notifications.create_index("dedupe_key", unique=True)
+    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    await db.payments.create_index("idempotency_key", unique=True)
+    await db.rent_payments.create_index("idempotency_key", unique=True)
+    await db.rent_payments.create_index([("owner_id", 1), ("period", 1)])
+    await db.deposit_movements.create_index("idempotency_key", unique=True)
+    await db.owner_statements.create_index([("owner_id", 1), ("month", 1)], unique=True)
+    for c in ("properties", "leads", "deals", "owners", "leases", "bookings", "invoices", "work_orders", "documents",
+              "ledger_entries", "tasks", "approvals", "expenses", "vendors", "posts", "site_visits"):
+        await db[c].create_index("id", unique=True)
+    await db.properties.create_index("listing_id", sparse=True)
+    await db.invoices.create_index("deal_id", unique=True, partialFilterExpression={"deal_id": {"$type": "string"}})
+    await db.properties.create_index([("status", 1), ("city", 1), ("transaction", 1)])
+    await db.properties.create_index("owner_id")
+    await db.leads.create_index("phone")
+    await db.leads.create_index([("stage", 1), ("assigned_to", 1)])
+    await db.ledger_entries.create_index([("ledger", 1), ("posted_at", -1)])
+    await db.audit_logs.create_index([("entity", 1), ("at", -1)])
+    await db.bookings.create_index([("property_id", 1), ("check_in", 1)])
+    await db.booking_nights.create_index([("property_id", 1), ("night", 1)], unique=True)
+    await db.booking_nights.create_index("booking_id")
+    await db.site_visits.create_index([("status", 1), ("scheduled_at", 1)])
+    await db.posts.create_index("slug")
+    await db.posts.create_index([("status", 1), ("published_at", -1)])
+    for c in ("branches", "customers", "locations", "stay_channels", "stay_blocks", "investors", "inv_projects", "investments",
+              "distributions", "agreements", "site_versions"):
+        await db[c].create_index("id", unique=True)
+    await db.ai_agents.create_index("id", unique=True)
+    await db.ai_agents.create_index("key_hash", unique=True)
+    await db.ai_agent_calls.create_index([("agent_id", 1), ("at", -1)])
+    await db.ai_agent_calls.create_index("at")
+    await db.customers.create_index("phone")
+    await db.customers.create_index([("branch_id", 1), ("created_at", -1)])
+    await db.locations.create_index([("kind", 1), ("city", 1), ("name", 1)])
+    await db.stay_channels.create_index("export_token", unique=True)
+    await db.stay_channels.create_index("property_id")
+    await db.stay_blocks.create_index([("property_id", 1), ("start", 1)])
+    await db.bookings.create_index([("channel_id", 1), ("channel_uid", 1)])
+    await db.investments.create_index([("investor_id", 1), ("project_id", 1)])
+    await db.distributions.create_index([("investor_id", 1), ("date", -1)])
+    await db.agreements.create_index([("entity_type", 1), ("entity_id", 1)])
+    await db.site_content.create_index("id", unique=True)
+    await db.migrations.create_index("id", unique=True)
+    for c in ("leads", "properties", "leases", "bookings", "invoices", "ledger_entries", "expenses", "deals", "work_orders"):
+        await db[c].create_index("branch_id")
+    # Round 5: customer portals, tickets, tenant bills, password vault
+    for c in ("tickets", "lease_charges", "charge_payments", "payment_notices", "vault_items", "vault_history"):
+        await db[c].create_index("id", unique=True)
+    await db.tickets.create_index("code", unique=True)
+    await db.tickets.create_index([("branch_id", 1), ("status", 1), ("last_message_at", -1)])
+    await db.tickets.create_index("customer_id", sparse=True)
+    await db.tickets.create_index("owner_id", sparse=True)
+    await db.tickets.create_index("raised_by.user_id")
+    await db.lease_charges.create_index([("lease_id", 1), ("due_date", -1)])
+    await db.lease_charges.create_index("owner_id")
+    await db.charge_payments.create_index("idempotency_key", unique=True)
+    await db.charge_payments.create_index([("owner_id", 1), ("month", 1)])
+    await db.payment_notices.create_index("idempotency_key", unique=True)
+    await db.payment_notices.create_index([("lease_id", 1), ("status", 1)])
+    await db.users.create_index("customer_id", sparse=True)
+    await db.vault_history.create_index([("item_id", 1), ("at", -1)])
