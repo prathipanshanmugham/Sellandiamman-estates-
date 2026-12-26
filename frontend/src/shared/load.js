@@ -16,13 +16,27 @@ function fromPage(path, params) {
 /** After the first page the data in the HTML is old: everything is asked for again. */
 export const forgetPageData = () => { sent = {}; };
 
+// Website pages keep what they showed for a few minutes, so going back is instant and lands on the same spot.
+const seen = new Map();
+const KEEP = 3 * 60e3;
+const isPublic = (path) => path.startsWith("/public/");
+const shown = (path, key) => { const x = isPublic(path) && seen.get(key); return x && Date.now() - x.at < KEEP ? x.data : undefined; };
+function remember(path, key, data) {
+  if (!isPublic(path)) return;
+  seen.delete(key);
+  seen.set(key, { at: Date.now(), data });
+  if (seen.size > 40) seen.delete(seen.keys().next().value);
+}
+
 export function useGet(path, params, { skip = false } = {}) {
   const branch = useBranchPick();
   const key = path && !skip ? `${path}?${query(params)}|${path.startsWith("/public/") ? "" : branch}` : null;
-  const [s, setS] = useState(() => { const d = key ? fromPage(path, params) : undefined; return { key: d === undefined ? null : key, path, data: d, error: null, loading: !!key && d === undefined }; });
+  const [s, setS] = useState(() => { const d = key ? fromPage(path, params) ?? shown(path, key) : undefined; return { key: d === undefined ? null : key, path, data: d, error: null, loading: !!key && d === undefined }; });
   const running = useRef(null);
-  const run = useCallback(async () => {
+  const run = useCallback(async (fresh = true) => {
     if (!key) return undefined;
+    const had = fresh ? undefined : shown(path, key);
+    if (had !== undefined) { running.current?.abort(); setS({ key, path, data: had, error: null, loading: false }); return had; }
     running.current?.abort();
     const mine = new AbortController();
     running.current = mine;
@@ -30,6 +44,7 @@ export function useGet(path, params, { skip = false } = {}) {
     setS((x) => (x.path === path ? { ...x, loading: true } : { key: null, path, data: undefined, error: null, loading: true }));
     try {
       const data = await get(path, params, { signal: mine.signal });
+      remember(path, key, data);
       if (!mine.signal.aborted) setS({ key, path, data, error: null, loading: false });
       return data;
     } catch (error) {
@@ -40,7 +55,7 @@ export function useGet(path, params, { skip = false } = {}) {
   const done = useRef(s.key);
   useEffect(() => {
     if (!key || done.current === key) { done.current = null; return undefined; }
-    run();
+    run(false);
     return () => running.current?.abort();
   }, [key, run]);
   const set = useCallback((change) => setS((x) => ({ ...x, data: typeof change === "function" ? change(x.data) : change })), []);
@@ -71,7 +86,7 @@ export function useFilters(defaults) {
     if (!("page" in change)) next.delete("page");
     Object.entries(change).forEach(([k, v]) => { if (v == null || v === "" || v === false || v === defaults[k]) next.delete(k); else next.set(k, String(v)); });
     return next;
-  }, { replace: true }), [setParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, { replace: true, preventScrollReset: true }), [setParams]); // eslint-disable-line react-hooks/exhaustive-deps
   return [values, set];
 }
 
@@ -108,7 +123,7 @@ export function shared(path, minutes = 5) {
   kept.set(path, entry);
   return p;
 }
-export const forget = (prefix = "") => { [...kept.keys()].forEach((k) => { if (k.startsWith(prefix)) kept.delete(k); }); };
+export const forget = (prefix = "") => [kept, seen].forEach((all) => [...all.keys()].forEach((k) => { if (k.startsWith(prefix)) all.delete(k); }));
 export function useShared(path, fallback) {
   const [v, setV] = useState(() => { if (!path) return fallback; shared(path).catch(() => {}); return kept.get(path)?.value ?? fallback; });
   useEffect(() => {

@@ -50,6 +50,7 @@ def search(rows, transaction=None, category=None, city=None, locality=None, pinc
     price, and is listed after the ones that show theirs."""
     wanted = {i.strip() for i in ids.split(",") if i.strip()} if ids else None
     kinds = {c for c in (category or "").split(",") if c}
+    ways = {t for t in (transaction or "").split(",") if t}  # "rent,lease": both mean moving in without buying
     words = (q or "").lower().split()[:8]
 
     def hidden(p):
@@ -58,7 +59,7 @@ def search(rows, transaction=None, category=None, city=None, locality=None, pinc
     def fits(p):
         area, price = p.get("area_sqft") or 0, p.get("compare_price") or 0
         return ((wanted is None or p["listing_id"] in wanted)
-                and (not transaction or p.get("transaction") == transaction)
+                and (not ways or p.get("transaction") in ways)
                 and (not kinds or p.get("category") in kinds)
                 and (not city or same(p.get("city"), city))
                 and (not locality or locality.strip().lower() in (p.get("locality") or "").lower())

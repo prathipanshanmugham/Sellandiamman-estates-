@@ -85,12 +85,14 @@ async def overview(user=Depends(tenant_user)):
         db.payment_notices.find({"user_id": user["id"], "status": "pending"}, {"_id": 0, "lease_id": 1, "amount": 1, "label": 1, "created_at": 1}).to_list(50),
         _pay_to())
     props, managers = {p["id"]: p for p in props}, {m["id"]: m for m in managers}
-    out = []
+    out, today = [], today_str()
     for ls in leases:
         checking = [n for n in notices if n["lease_id"] == ls["id"]]
+        rent = sum(balance_of(s) for s in ls["schedule"] if s["due_date"] <= today)
+        ours = sum(b["balance"] for b in bills if b["lease_id"] == ls["id"] and b["mode"] == "collect")
         out.append({**{k: v for k, v in ls.items() if k not in ("schedule", "handovers", "terms", *STAFF_ONLY)}, **_position(ls),
                     "property": props.get(ls["property_id"]), "manager": {k: v for k, v in (managers.get(ls.get("manager_id")) or {}).items() if k != "id"} or None,
-                    "checking": r2(sum(n["amount"] for n in checking))})
+                    "due_now": {"rent": r2(rent), "bills": r2(ours), "total": r2(rent + ours)}, "checking": r2(sum(n["amount"] for n in checking))})
     return {"customer": customer or {}, "leases": out, "bills_due": bills, "bills_total": r2(sum(b["balance"] for b in bills)),
             "open_requests": requests, "pending_notices": len(notices), "notices": notices, "pay_to": pay_to}
 
@@ -153,9 +155,10 @@ async def _what_is_due(ls, kind, period=None, charge_id=None):
     """The parts a payment covers: one month (or every overdue one), one bill, or everything due now."""
     today = today_str()
     parts, label, bill = [], "", None
+    ours = [b for b in await _open_bills([ls["id"]]) if b["mode"] == "collect"] if kind == "all" else []
     if kind in ("rent", "all"):
         due = [s for s in ls["schedule"] if balance_of(s) > 0 and (s["period"] == period if period else s["due_date"] <= today)]
-        if not due and not period:  # nothing late: the next month can be paid early
+        if not due and not period and not ours:  # nothing is due: the next month can be paid early
             due = [s for s in ls["schedule"] if balance_of(s) > 0][:1]
         parts += [{"kind": "rent", "period": s["period"], "amount": balance_of(s)} for s in due]
         if due:
@@ -167,7 +170,6 @@ async def _what_is_due(ls, kind, period=None, charge_id=None):
         parts.append({"kind": "charge", "charge_id": bill["id"], "label": bill["label"], "amount": charge_view(bill)["balance"]})
         label = f"{bill['code']} {bill['label']}"
     if kind == "all":
-        ours = [b for b in await _open_bills([ls["id"]]) if b["mode"] == "collect"]
         parts += [{"kind": "charge", "charge_id": b["id"], "label": b["label"], "amount": b["balance"]} for b in ours]
         if ours:
             label = " + ".join(x for x in (label, f"{len(ours)} bill{'s' if len(ours) > 1 else ''}") if x)

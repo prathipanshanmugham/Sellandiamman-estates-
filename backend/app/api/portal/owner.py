@@ -1,12 +1,13 @@
 """Owner / lessor portal: properties, rent, bills, repairs, stays and monthly statements."""
 import asyncio
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import Response
 
 from app.core.access import owner_user
 from app.core.audit import audit
-from app.core.clock import today_str
+from app.core.clock import today_ist, today_str
 from app.core.db import db
 from app.core.text import MONTH
 from app.documents.receipts import rent_receipt_pdf_bytes
@@ -47,7 +48,7 @@ async def _property_ids(user):
 
 @router.get("/overview")
 async def overview(user=Depends(owner_user)):
-    oid, today = user["owner_id"], today_str()
+    oid, today, soon = user["owner_id"], today_str(), (today_ist() + timedelta(days=90)).isoformat()
     pids = await _property_ids(user)
     owner, props, leases, this_month, last, jobs, stays, bills, requests = await asyncio.gather(
         db.owners.find_one({"id": oid}, {"_id": 0, "id": 1, "code": 1, "name": 1, "is_nri": 1}),
@@ -72,8 +73,8 @@ async def overview(user=Depends(owner_user)):
             "arrears": r2(arrears), "bills_open": bills, "open_tickets": requests, "active_leases": len(active),
             "occupied": sum(1 for p in props if p.get("occupancy") == "occupied"), "last_statement": _for_owner(last) if last else None,
             "open_requests": jobs, "upcoming_stays": stays, "rent_due": sorted(due, key=lambda x: x["due_date"])[:10],
-            "ending_soon": sorted(({"lease_code": ls["code"], "property_title": ls["property_title"], "end_date": ls["end_date"]} for ls in active),
-                                  key=lambda x: x["end_date"])[:3]}
+            "ending_soon": sorted(({"lease_code": ls["code"], "property_title": ls["property_title"], "end_date": ls["end_date"]} for ls in active
+                                   if ls["end_date"] <= soon), key=lambda x: x["end_date"])}
 
 
 @router.get("/leases")
