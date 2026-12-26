@@ -1,7 +1,7 @@
 # What's new: the whole app rebuilt (27 December 2026, version 2026.12.1)
 
 Server, staff app, portals and website were gone through line by line, taken apart and put together again. Everything you
-asked for before is still there, at the same addresses, with the same logins. More than 140 faults are fixed.
+asked for before is still there, at the same addresses, with the same logins. More than 160 faults are fixed.
 
 ## Money and rent that were wrong, and are right now
 - **Late rent reaches the owner.** Rent that came in after a month was settled was never paid out. Everything received and not
@@ -13,7 +13,9 @@ asked for before is still there, at the same addresses, with the same logins. Mo
   the tenant, and the owner's next statement takes it off. The to-do list names the tenants who still get money back.
 - **Nothing is saved twice** by a double click, a lost connection or two people at the same time: rent, bills, payments,
   payouts, bookings, new records.
-- **Reversals undo what they reverse** (the invoice, the rent, the expense), and need a second person.
+- **Reversals undo what they reverse** (the invoice, the rent, the expense), and need a second person. What the old version
+  took back only in the ledger is put right by the update: that month, bill or invoice shows as unpaid again.
+- A repair is paid by who owned the home on that day, also when the home has another owner by now.
 - **Days are days in India.** Work done between midnight and 5:30 used to land on the day before, sometimes the month before.
 - Company figures: expenses that were reversed no longer count, commission counts without the partner's share, and the
   dashboard, the company health page and the reports now use the same figures.
@@ -34,8 +36,12 @@ asked for before is still there, at the same addresses, with the same logins. Mo
   wrong address can be taken back.
 - **Search finds it**: words in any order, a phone number typed as 98765 43210 or +91 98765-43210. When nothing fits in the
   group you are looking at, one tap looks in all of them.
+- **Tamil everywhere.** An agreement with a Tamil title could not be downloaded. Lists for Excel now show Tamil names as they
+  are, and imports read every form in which Excel saves a list (they also read the address, company, notes and language now).
 - When a lease ends, the home waits under "To publish" instead of staying "Sold or let".
-- AI agents read lists of any length. They were told "50" when there were more.
+- AI agents read lists of any length. They were told "50" when there were more. A branch can be given by its name, and what
+  they write a little wrong is understood or explained.
+- A record cannot point at a branch, a person, an owner or a customer that does not exist.
 - Messages, reminders and refusals are in everyday words, with dates such as 5 Jan 2027, 4:00 pm.
 
 ## Safer
@@ -67,7 +73,10 @@ asked for before is still there, at the same addresses, with the same logins. Mo
 
 ## For whoever works on the code
 - `backend/app` in clear layers and `frontend/src` in site, signin, portal, staff and shared; see the README.
-- 229 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
+- 237 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
+- Tens of thousands of random changes were sent to the server, by several people at once and through the AI agents' door.
+  Nothing broke, and every balance, receipt, deposit, night and ledger entry still added up afterwards.
+- One odd record in the older data cannot stop the app from starting after the update; `/api/health` names what is left.
 - 40 unused packages, 41 unused components and a 4,700-line second copy of the server's rules for the preview are gone.
 
 After the update, stays that the old version had already settled wait once more in the owner's next statement: leave out the

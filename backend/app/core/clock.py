@@ -36,10 +36,18 @@ def ist_day(moment):
     return datetime.fromisoformat(text).astimezone(IST).date().isoformat()
 
 
+def _read(text):
+    """A stored day or moment; None for what earlier versions let people type there."""
+    try:
+        return datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+
+
 def say_day(day):
     """2027-01-05 -> 5 Jan 2027, for messages people read."""
-    d = date.fromisoformat(str(day)[:10])
-    return f"{d.day} {d:%b} {d.year}"
+    d = _read(str(day)[:10])
+    return f"{d.day} {d:%b} {d.year}" if d else str(day)
 
 
 def say_days(first, last):
@@ -51,9 +59,9 @@ def say_days(first, last):
 
 
 def say_time(moment):
-    """2027-01-05T16:00 (India time) -> 5 Jan 2027, 4:00 pm."""
-    d = datetime.fromisoformat(str(moment)[:16])
-    return f"{say_day(moment)}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'}"
+    """2027-01-05T16:00 (India time) -> 5 Jan 2027, 4:00 pm. A day without a time stays a day."""
+    d = _read(str(moment)[:16])
+    return f"{say_day(moment)}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'}" if d and len(str(moment)) > 10 else say_day(moment)
 
 
 def day_start(day):

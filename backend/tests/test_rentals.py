@@ -132,7 +132,11 @@ class TestDeposits:
         assert lease(ls["id"])["deposit_held"] == 25000
         assert dep(26000, "out").status_code == 422
         assert ok(dep(25000, "out"))["deposit_held"] == 0
+        moves = len(lease(ls["id"])["deposit_moves"])
         assert pay_rent(ls["id"], 100, method="deposit").status_code == 422
+        now = lease(ls["id"])
+        assert len(now["deposit_moves"]) == moves and now["schedule"][0]["paid"] == 5000, "a refusal leaves no traces"
+        assert all(m["by_name"] for m in now["deposit_moves"])
 
     def test_only_what_is_held_when_pressed_together(self):
         ls = make_lease()
@@ -217,6 +221,14 @@ class TestRenewAndEnd:
 
 
 class TestOwnerStatements:
+    def test_a_repair_is_paid_by_who_owned_the_home_then(self):
+        a, home, new = admin(), make_property(), make_owner()
+        was = home["owner_id"]
+        wo = ok(a.post(f"{API}/work-orders", json={"property_id": home["id"], "title": "TEST_ Roof", "charge_to": "owner"}))
+        ok(a.patch(f"{API}/work-orders/{wo['id']}", json={"status": "completed", "actual_cost": 4000, "completed_on": day(-1)}))
+        ok(a.patch(f"{API}/properties/{home['id']}", json={"owner_id": new["id"]}))
+        assert (statement(was)["expenses"], statement(new["id"])["expenses"]) == (4000, 0)
+
     def test_month_of_rent_fee_repair_and_bill(self):
         a, ls = admin(), make_lease(start=first_of(-1), end=day(300))
         oid = ls["owner_id"]

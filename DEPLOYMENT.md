@@ -153,8 +153,8 @@ Make a backup first (section 7); it takes a minute. New indexes and settings are
 into the new form once (`Migration … done` in `docker compose logs backend`). Nothing is deleted.
 
 **December 2026 (the app rebuilt):** the first start after this update puts leases, bills, statements, properties and
-people into the new form. Addresses, logins, papers and links stay the same. Look at `docker compose logs backend | grep -i
-migration` once afterwards.
+people into the new form. Addresses, logins, papers and links stay the same. Look at `/api/health` afterwards: when it shows
+`left_in_old_form`, some records could not be changed; the app runs, and `docker compose logs backend` names them.
 
 Back to the version before, if you ever must. The data has to go back as well, because the older version does not know the
 new form; what was entered since the backup is lost:

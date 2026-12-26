@@ -247,6 +247,11 @@ class TestSettings:
         assert ok(a.get(f"{API}/audit", params={"frm": "", "limit": 1}))["items"], "an empty day is no day"
         code, why = said(a.post(f"{API}/expenses", json={"category": "Fuel", "amount": -5, "date": "2027-02-29", "method": "gold"}))
         assert code == 422 and why["date"].startswith("must be a day that exists") and why["amount"] == "must be more than 0" and "gold" not in str(why)
+        nobody = {"rm_id": "Karthik", "branch_id": "br-nowhere"}
+        for field, value in nobody.items():
+            r = a.post(f"{API}/customers", json={"name": "TEST_Lost", "phone": phone(), field: value})
+            assert r.status_code == 422 and r.json()["detail"].startswith("Choose"), r.text
+        assert a.post(f"{API}/invoices", json={"type": "other", "customer_name": "TEST", "customer_id": "none", "lines": [{"description": "Work", "rate": 5}]}).status_code == 422
         lead = ok(a.post(f"{API}/leads", json={"name": "TEST_Words", "phone": phone(), "source": "phone"}))
         assert "negotiation, won, lost" in said(a.patch(f"{API}/leads/{lead['id']}", json={"stage": "sold"}))[1]["stage"]
 

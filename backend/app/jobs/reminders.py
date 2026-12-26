@@ -51,7 +51,7 @@ async def visits():
                                  f"/erp/leads/{v['lead_id']}", dedupe=f"vwait:{v['id']}", kind="warning", branch_id=v.get("branch_id"))
     now, soon = ist_now_str(), (datetime.fromisoformat(ist_now_str()) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
     async for v in db.site_visits.find({"status": "scheduled", "scheduled_at": {"$gte": now, "$lte": soon}, "agent_id": {"$ne": None}}, {"_id": 0}):
-        yield await notify([v["agent_id"]], f"Visit at {say_time(v['scheduled_at']).split(', ')[1]}: {v['lead_name']}", f"{v['property_code']} {v['property_title']}", f"/erp/leads/{v['lead_id']}",
+        yield await notify([v["agent_id"]], f"Visit at {say_time(v['scheduled_at']).split(', ')[-1]}: {v['lead_name']}", f"{v['property_code']} {v['property_title']}", f"/erp/leads/{v['lead_id']}",
                            dedupe=f"vsoon:{v['id']}:{v['scheduled_at']}")
 
 

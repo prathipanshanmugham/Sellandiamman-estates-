@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.ai.answers import MAX_TEXT, ToolError, pack  # noqa: E402
-from app.core.clock import ist_day, moments_between  # noqa: E402
+from app.core.clock import ist_day, moments_between, say_day, say_days, say_time  # noqa: E402
 from app.core.text import DATE, DATE_OR_MOMENT, MOMENT, MONTH, csv_cell, normalize_phone  # noqa: E402
 from app.core.updates import LEFT, careful  # noqa: E402
 from app.domain import ical  # noqa: E402
@@ -157,6 +157,12 @@ def test_only_days_that_exist():
     assert not any(re.match(DATE, d) for d in ("2026-02-29", "2100-02-29", "2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "2026-1-5", "26-01-05", "2026-01-05 ", ""))
     assert re.match(MONTH, "2026-12") and not re.match(MONTH, "2026-13")
     assert re.match(MOMENT, "2026-12-31T23:59") and not re.match(MOMENT, "2026-12-31T24:00") and re.match(DATE_OR_MOMENT, "2026-12-31") and not re.match(DATE_OR_MOMENT, "2026-02-30T10:00")
+
+
+def test_days_in_words():
+    assert (say_day("2027-01-05"), say_time("2027-01-05T16:00"), say_time("2027-01-05T00:30")) == ("5 Jan 2027", "5 Jan 2027, 4:00 pm", "5 Jan 2027, 12:30 am")
+    assert say_days("2026-12-30", "2027-01-02") == "30 Dec 2026 to 2 Jan 2027" and say_time("2027-01-05") == "5 Jan 2027"
+    assert say_time("tomorrow, after lunch") == "tomorrow, after lunch", "typed in an earlier version: said as it is, never an error"
 
 
 def test_one_odd_record_does_not_stop_the_update():

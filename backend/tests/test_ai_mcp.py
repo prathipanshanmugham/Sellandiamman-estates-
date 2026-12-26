@@ -176,6 +176,19 @@ class TestWhatAgentsSee:
         ov = ok(a["key"], "overview")
         assert "ceo_view" in ov and "approvals_waiting" in ov
 
+    def test_what_models_write_a_little_wrong(self):
+        """Numbers as text, objects as JSON text, a branch by its name: understood. The rest is named, never a fault."""
+        key = make_agent(boss(), f"director@{D}", "read")["key"]
+        lead = {"type": "leads", "filters": '{"stage": ["new", "contacted"]}', "page_size": "5", "page": "1", "fields": "name, stage", "branch": "Erode"}
+        got = ok(key, "list_records", lead)
+        assert 0 < len(got["items"]) <= 5 and all(x["stage"] in ("new", "contacted") for x in got["items"])
+        for wrong, said in (({"filters": "new ones"}, "an object"), ({"page_size": "many"}, "whole number"), ({"from": "last week"}, "2026-12-31"),
+                            ({"to": "2026-02-30"}, "a day that exists"), ({"branch": "Chennai"}, "br-erode (Erode)"), ({"limit": 5}, "page_size")):
+            err, text = call(key, "list_records", {"type": "leads", **wrong})
+            assert err and said in text, (wrong, text)
+        err, text = call(key, "list_records", {})
+        assert err and text == "Missing: type"
+
     def test_reports_and_screens(self):
         a = make_agent(boss(), f"accountant@{D}", "read")
         reps = {r["report"] for r in ok(a["key"], "list_reports")["reports"]}

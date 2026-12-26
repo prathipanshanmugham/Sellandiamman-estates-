@@ -43,7 +43,7 @@ async def _undo_deposit(mid, reason, user):
     await db.deposit_movements.update_one({"id": mid}, {"$set": {"reversed": True, "reversed_reason": reason}})
     await db.deposit_movements.insert_one({"id": new_id(), "lease_id": m["lease_id"], "amount": m["amount"], "direction": "out" if sign < 0 else "in",
                                            "reason": f"Taken back: {reason}", "kind": "reversal", "undoes": mid, "idempotency_key": new_id(),
-                                           "by": user["id"], "created_at": now_iso()})
+                                           "by": user["id"], "by_name": user.get("name"), "created_at": now_iso()})
 
 
 async def undo(entry, reason, user):

@@ -49,7 +49,7 @@ async def take_from_deposit(lease, amount, user, what):
     if not r.modified_count:
         raise HTTPException(422, f"Only {rupees(lease.get('deposit_held') or 0)} of the deposit is held")
     move = {"id": new_id(), "lease_id": lease["id"], "amount": amount, "direction": "out", "reason": f"Used for {what}",
-            "kind": "used", "idempotency_key": new_id(), "by": user["id"], "created_at": now_iso()}
+            "kind": "used", "idempotency_key": new_id(), "by": user["id"], "by_name": user.get("name"), "created_at": now_iso()}
     await db.deposit_movements.insert_one(dict(move))
     await post_ledger("deposits", "out", amount, "deposit", move["id"], f"Deposit used for {what} {lease['code']}", user,
                       lease["tenant_name"], "tenant_deposit", lease.get("branch_id"))
@@ -61,7 +61,7 @@ async def return_to_deposit(lease, move_id, amount, user, why):
     await db.leases.update_one({"id": lease["id"]}, {"$inc": {"deposit_held": amount}})
     await db.deposit_movements.insert_one({"id": new_id(), "lease_id": lease["id"], "amount": amount, "direction": "in",
                                            "reason": why, "kind": "returned", "undoes": move_id, "idempotency_key": new_id(),
-                                           "by": user["id"], "created_at": now_iso()})
+                                           "by": user["id"], "by_name": user.get("name"), "created_at": now_iso()})
     await post_ledger("deposits", "in", amount, "deposit", move_id, f"Deposit returned {lease['code']}: {why}", user,
                       lease["tenant_name"], "tenant_deposit", lease.get("branch_id"))
 
@@ -73,8 +73,7 @@ async def record_rent(lease, amount, method, day, key, user, period=None, refere
     if await db.rent_payments.find_one({"idempotency_key": key}, {"_id": 0, "id": 1}):
         raise HTTPException(409, "This rent payment was already recorded")
     async with only_once(f"rent:{key}", "This rent payment was already recorded"):
-        used = await take_from_deposit(lease, amount, user, "rent") if method == "deposit" else None
-        parts = []
+        parts, used = [], None
 
         def pay(ls):
             nonlocal parts
@@ -83,12 +82,13 @@ async def record_rent(lease, amount, method, day, key, user, period=None, refere
             except ValueError as e:
                 raise HTTPException(422, str(e))
             return add_paid(ls["schedule"], parts)
-        try:
-            await move_balance(lease["id"], pay)
-        except HTTPException:
-            if used:
-                await return_to_deposit(lease, used, amount, user, "rent was not recorded")
-            raise
+        lease, _ = await move_balance(lease["id"], pay)
+        if method == "deposit":
+            try:
+                used = await take_from_deposit(lease, amount, user, "rent")
+            except HTTPException:
+                await move_balance(lease["id"], lambda ls: add_paid(ls["schedule"], parts, -1))
+                raise
         rows = await _receipts(lease, parts, method, day, key, user, reference, source, used)
     await audit(user, "rent_recorded", "leases", lease["id"], {"amount": amount, "months": [p["period"] for p in rows]})
     return rows

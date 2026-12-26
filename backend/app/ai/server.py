@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from app.ai.answers import ToolError, pack
+from app.ai.arguments import tidy
 from app.ai.tools import APP_NAME, PROMPTS, TOOL_MAP, Ctx, instructions, tool_defs
 from app.core.access import REQ_BRANCH
 from app.core.agents import agent_identity, agent_is_live
@@ -131,12 +132,9 @@ async def _handle(ctx: Ctx, msg, company):
             return err(-32602, f"Unknown tool: {name}")
         if not isinstance(args, dict):
             return err(-32602, "arguments must be an object")
-        missing = [k for k in t["input"].get("required", []) if args.get(k) in (None, "")]
         t0 = time.time()
         try:
-            if missing:
-                raise ToolError(f"Missing: {', '.join(missing)}")
-            result = await t["fn"](ctx, args)
+            result = await t["fn"](ctx, await tidy(t["input"], args))
             text = pack(result)
             await _log(ctx, "tools/call", name, args, True, None, int((time.time() - t0) * 1000))
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
@@ -160,10 +158,10 @@ async def mcp(request: Request):
     key = _key_from(request)
     agent = await db.ai_agents.find_one({"key_hash": hash_key(key)}, {"_id": 0}) if key.startswith(KEY_PREFIX) else None
     if not agent:
-        return _rpc_error(None, -32001, "Missing or wrong AI agent key. Make one in the staff app: Team & admin -> AI agents & MCP.", 401,
+        return _rpc_error(None, -32001, "Missing or wrong AI agent key. Make one in the staff app: Company, AI agents.", 401,
                           {"WWW-Authenticate": 'Bearer realm="sellandiamman-estates"'})
     if not agent_is_live(agent):
-        return _rpc_error(None, -32001, f"This AI agent is {status_of(agent)}. An administrator can switch it back on in AI agents & MCP.", 403)
+        return _rpc_error(None, -32001, f"This AI agent is {status_of(agent)}. An administrator can switch it back on in the staff app: Company, AI agents.", 403)
     user = await agent_identity(agent)
     if not user:
         return _rpc_error(None, -32001, "The staff login this agent works as is switched off.", 403)
