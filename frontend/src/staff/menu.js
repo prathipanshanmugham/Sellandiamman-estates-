@@ -41,7 +41,7 @@ export const MENU = [
   { name: "Website", items: [
     { to: "/erp/website", text: "Website editor", short: "Website", icon: PanelsTopLeft, rights: "cms" },
     { to: "/erp/insights", text: "Insights", icon: Newspaper, rights: "cms" },
-    { to: "/erp/campaigns", text: "Campaigns", icon: Megaphone, rights: "cms|leads:e" }] },
+    { to: "/erp/campaigns", text: "Campaigns", icon: Megaphone, rights: "cms" }] },
   { name: "Company", items: [
     { to: "/erp/team", text: "Team", icon: Network },
     { to: "/erp/places", text: "Branches & places", icon: MapPinned, rights: "settings|properties" },

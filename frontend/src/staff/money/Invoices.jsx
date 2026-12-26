@@ -4,15 +4,15 @@ import { FileDown, Plus, Trash2 } from "lucide-react";
 import { openFile, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { Fields, FormDialog, FormError, useForm, useWindow } from "../../shared/form";
-import { fmtDate, inr, options, payMethod, payOptions, phoneText, today } from "../../shared/format";
+import { fmtDate, inr, payMethod, payOptions, phoneText, today } from "../../shared/format";
 import { waLink } from "../../shared/links";
 import { useGet, useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, Chips, DataTable, DateRange, Facts, Filters, Kpi, Kpis, Line, Load, Modal, More, PageHeader, Pick, SearchBox } from "../../shared/view";
 import { useCounts } from "../Layout";
+import { INVOICE_FOR } from "../parts/choices";
 
-export const TYPES = options([["brokerage", "Commission"], ["management", "Property management"], ["shortstay", "Short stays"], ["marketing", "Marketing"], ["other", "Other"]]);
-const typeName = (t) => TYPES.find((x) => x.value === t)?.label || t;
+const typeName = (t) => INVOICE_FOR.find((x) => x.value === t)?.label || t;
 const STATE = { issued: ["blue", "To be paid"], partially_paid: ["amber", "Partly paid"], paid: ["green", "Paid"], credited: ["grey", "Credited"] };
 const InvoiceBadge = ({ i, testid }) => <Badge v={i.status} tone={i.overdue ? "red" : STATE[i.status]?.[0]} text={i.overdue ? "Late" : STATE[i.status]?.[1]} testid={testid} />;
 const round = (n) => Math.round(n * 100) / 100;
@@ -62,7 +62,7 @@ function NewInvoice({ onClose, onDone }) {
   return (
     <Modal open onClose={close} title="New invoice" note="For a closed deal, make it on the deal: it is filled in there." wide>
       <form onSubmit={save} className="space-y-4" data-testid="form-dialog">
-        <Fields values={v} set={set} fields={[{ name: "type", label: "What for", type: "select", required: true, options: TYPES }, { name: "customer_id", label: "Customer we know", type: "find", kind: "customer", hint: "Or type the name below" }, { name: "customer_name", label: "Name on the invoice", required: true, max: 150 }, { name: "customer_phone", label: "Mobile", type: "tel" }, { name: "customer_gstin", label: "Their GSTIN", max: 15 }, branches.length > 1 && { name: "branch_id", label: "Branch", type: "select", empty: "Yours", options: branches.map((b) => [b.id, b.name]) }].filter(Boolean)} />
+        <Fields values={v} set={set} fields={[{ name: "type", label: "What for", type: "select", required: true, options: INVOICE_FOR }, { name: "customer_id", label: "Customer we know", type: "find", kind: "customer", hint: "Or type the name below" }, { name: "customer_name", label: "Name on the invoice", required: true, max: 150 }, { name: "customer_phone", label: "Mobile", type: "tel" }, { name: "customer_gstin", label: "Their GSTIN", max: 15 }, branches.length > 1 && { name: "branch_id", label: "Branch", type: "select", empty: "Yours", options: branches.map((b) => [b.id, b.name]) }].filter(Boolean)} />
         <div><p className="lbl">Lines</p><div className="space-y-2">{v.lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] gap-2 rounded-sm bg-slate-50 p-2 sm:grid-cols-[minmax(0,1fr)_5rem_9rem_auto]"><input className="inp col-span-3 sm:col-span-1" required minLength={2} placeholder="Management fee, November" value={l.description} onChange={(e) => line(i, { description: e.target.value })} aria-label="What" data-testid={i ? undefined : "field-description"} /><input type="number" step="any" min="0.01" required className="inp" value={l.qty} onChange={(e) => line(i, { qty: e.target.value })} aria-label="How many" /><input type="number" step="any" min="0" required className="inp" placeholder="₹ each" value={l.rate} onChange={(e) => line(i, { rate: e.target.value })} aria-label="Price each" data-testid={i ? undefined : "field-rate"} />
             <button type="button" className="p-2 text-slate-500 hover:text-red-700 disabled:opacity-30" disabled={v.lines.length === 1} onClick={() => f.set("lines", v.lines.filter((_, j) => j !== i))} aria-label="Remove this line"><Trash2 size={15} /></button></div>))}</div>
@@ -86,7 +86,7 @@ export default function Invoices() {
       <PageHeader title="Invoices" sub="What customers owe us for our own work.">{can("finance", "w") && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-invoice-btn">New invoice</button>}</PageHeader>
       <Kpis cols="grid-cols-2"><Kpi title="Still to come" value={inr(list.extra.owed)} /><Kpi title="Of that, late" tone={list.extra.overdue > 0 ? "red" : undefined} value={inr(list.extra.overdue)} /></Kpis>
       <Chips value={f.status} onChange={(status) => set({ status })} testid="invoice-status-filter" items={[["open", "To be paid"], ["overdue", "Late"], ["paid", "Paid"], ["credited", "Credited"], ["all", "All"]]} />
-      <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Customer, mobile or number" /><Pick all="For anything" value={f.type} onChange={(type) => set({ type })} options={TYPES} /><DateRange frm={f.frm} to={f.to} onChange={set} /></Filters>
+      <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Customer, mobile or number" /><Pick all="For anything" value={f.type} onChange={(type) => set({ type })} options={INVOICE_FOR} /><DateRange frm={f.frm} to={f.to} onChange={set} /></Filters>
       <DataTable list={list} testid="invoices-table" onRow={(i) => set({ open: i.id, page: f.page })} empty="No invoices here." columns={[
         { key: "number", label: "Number", m: "top" }, { key: "customer_name", label: "Customer", m: "title", render: (i) => i.customer_name }, { key: "type", label: "For", render: (i) => typeName(i.type) }, { key: "issue_date", label: "Date", render: (i) => fmtDate(i.issue_date) }, { key: "due_date", label: "By", render: (i) => <span className={i.overdue ? "font-medium text-red-700" : ""}>{fmtDate(i.due_date)}</span> },
         { key: "total", label: "Total", right: true, render: (i) => inr(i.total) }, { key: "balance", label: "To pay", right: true, render: (i) => inr(i.balance) }, { key: "status", label: "Status", m: "badge", render: (i) => <InvoiceBadge i={i} /> }]} />

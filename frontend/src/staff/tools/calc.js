@@ -48,26 +48,27 @@ export function loanForEmi(monthlyEmi, annualRatePct, months) {
   return (E * ((1 + r) ** n - 1)) / (r * (1 + r) ** n);
 }
 
-// RBI loan-to-value caps for housing loans.
-export const ltvFor = (price) => (price <= 30e5 ? 0.9 : price <= 75e5 ? 0.8 : 0.75);
+// What a bank may lend of a home's price (RBI): up to ₹30 lakh 90%, up to ₹75 lakh 80%, above that 75%.
+export const LTV = [[30e5, 0.9], [75e5, 0.8], [Infinity, 0.75]];
+export const ltvFor = (price) => LTV.find(([cap]) => price <= cap)[1];
 
-// How much property a household can buy: banks usually cap all EMIs at 40–60% of net monthly income (FOIR),
-// lend at most the LTV share of the price, and do not finance stamp duty and registration.
+// How much home a household can buy: banks usually keep all EMIs within 40 to 60% of the money taken home,
+// lend no more than the share above, and do not pay for stamp duty and registration.
 export function affordability({ income, existingEmi = 0, ratePct, years, foirPct = 50, savings = 0, feesPct = 9 }) {
+  const months = (Number(years) || 0) * 12;
   const maxEmi = Math.max(0, (Number(income) || 0) * (Number(foirPct) || 0) / 100 - (Number(existingEmi) || 0));
-  const maxLoan = loanForEmi(maxEmi, ratePct, (Number(years) || 0) * 12);
+  const maxLoan = loanForEmi(maxEmi, ratePct, months);
   const S = Math.max(0, Number(savings) || 0);
   const f = (Number(feesPct) || 0) / 100;
-  let price = (maxLoan + S) / (1 + f);
-  for (let i = 0; i < 4; i++) {
-    const ltv = ltvFor(price);
-    if (maxLoan > ltv * price) price = S / (1 + f - ltv);
-  }
-  price = Math.max(0, price);
+  const byIncome = (maxLoan + S) / (1 + f);
+  let price = 0;
+  let from = 0;
+  // the best price within each step of the bank's rule; a dearer home can need less of a loan share
+  LTV.forEach(([cap, ltv]) => { const p = Math.min(cap, byIncome, S / (1 + f - ltv)); if (p > from) price = Math.max(price, p); from = cap; });
+  price = Math.floor(price / 1000) * 1000;
   const loan = Math.min(maxLoan, ltvFor(price) * price);
-  return { maxEmi: r2(maxEmi), maxLoan: r2(maxLoan), price: Math.floor(price / 1000) * 1000, loan: r2(loan),
-    downPayment: r2(Math.max(0, price - loan)), fees: r2(price * f), emi: r2(emi(loan, ratePct, (Number(years) || 0) * 12)),
-    limitedBy: maxLoan > ltvFor(price) * price + 1 ? "savings" : "income" };
+  return { maxEmi: r2(maxEmi), maxLoan: r2(maxLoan), price, loan: r2(loan), downPayment: r2(price - loan), fees: r2(price * f), emi: r2(emi(loan, ratePct, months)),
+    limitedBy: byIncome - price < 2000 ? "income" : "savings" };
 }
 
 // ---------- Tamil Nadu stamp duty & registration (sale deed) ----------
@@ -79,7 +80,7 @@ export function tnPurchaseCosts({ price, guideline = 0, womenOnly = false, stamp
   const P = Number(price) || 0;
   const basis = Math.max(P, Number(guideline) || 0);
   const womenConcession = womenOnly && basis <= TN_RATES.womenCap;
-  const regPct = womenConcession ? TN_RATES.womenRegistrationPct : Number(registrationPct);
+  const regPct = womenConcession ? Math.min(Number(registrationPct), TN_RATES.womenRegistrationPct) : Number(registrationPct);
   const stamp = (basis * Number(stampPct)) / 100;
   const registration = (basis * regPct) / 100;
   const brokerage = (P * (Number(brokeragePct) || 0)) / 100;
@@ -165,22 +166,24 @@ export function xirr(flows) {
 // Long term after 24 months. From 23 July 2024: 12.5% without indexation. For property bought before 23 July 2024,
 // resident individuals and HUFs may instead pay 20% with indexation, whichever is lower. Cost Inflation Index (CII)
 // base year 2001-02 = 100; properties bought earlier use the fair market value on 1 April 2001.
-export const CII = { 2001: 100, 2002: 105, 2003: 109, 2004: 113, 2005: 117, 2006: 122, 2007: 129, 2008: 137, 2009: 148, 2010: 167, 2011: 184, 2012: 200, 2013: 220, 2014: 240, 2015: 254, 2016: 264, 2017: 272, 2018: 280, 2019: 289, 2020: 301, 2021: 317, 2022: 331, 2023: 348, 2024: 363, 2025: 376 };
+export const CII = { 2001: 100, 2002: 105, 2003: 109, 2004: 113, 2005: 117, 2006: 122, 2007: 129, 2008: 137, 2009: 148, 2010: 167, 2011: 184, 2012: 200, 2013: 220, 2014: 240, 2015: 254, 2016: 264, 2017: 272, 2018: 280, 2019: 289, 2020: 301, 2021: 317, 2022: 331, 2023: 348, 2024: 363, 2025: 376, 2026: 384 };
 export const fyOf = (date) => { const d = new Date(`${date}T00:00:00Z`); const y = d.getUTCFullYear(); return d.getUTCMonth() < 3 ? y - 1 : y; }; // 2025 = FY 2025-26
 export function capitalGains({ buyDate, sellDate, cost, improvement = 0, improvementDate = "", sale, expenses = 0, saleCii = null, cessPct = 4, slabRatePct = 30 }) {
   const C = Number(cost) || 0, I = Number(improvement) || 0, S = Number(sale) || 0, E = Number(expenses) || 0;
   if (!buyDate || !sellDate || sellDate <= buyDate) return null;
-  const months = (Date.parse(sellDate) - Date.parse(buyDate)) / (864e5 * 30.4375);
-  const longTerm = months > 24;
+  const [by1, bm, bd] = buyDate.split("-").map(Number);
+  const [sy1, sm, sd] = sellDate.split("-").map(Number);
+  const months = (sy1 - by1) * 12 + sm - bm - (sd < bd ? 1 : 0);
+  const longTerm = months > 24 || (months === 24 && sd > bd); // more than 24 months
   const net = S - E;
   const plain = net - C - I;
-  const out = { months: Math.floor(months), longTerm, net: r2(net), gainPlain: r2(plain) };
+  const out = { months, longTerm, net: r2(net), gainPlain: r2(plain) };
   if (!longTerm) return { ...out, rate: Number(slabRatePct), tax: r2(Math.max(0, plain) * Number(slabRatePct) / 100 * (1 + cessPct / 100)), basis: "short" };
   const tax125 = Math.max(0, plain) * 0.125 * (1 + cessPct / 100);
   const res = { ...out, tax125: r2(tax125), tax: r2(tax125), basis: "12.5% without indexation" };
   if (buyDate < "2024-07-23" && sellDate >= "2024-07-23") {
     const by = Math.max(2001, fyOf(buyDate)), sy = fyOf(sellDate);
-    const ciiSale = Number(saleCii) || CII[sy] || CII[2025];
+    const ciiSale = CII[sy] || Number(saleCii) || CII[Math.max(...Object.keys(CII))];
     const ciiBuy = CII[by] || 100;
     const ciiImp = improvementDate ? CII[Math.max(2001, fyOf(improvementDate))] || ciiBuy : ciiBuy;
     const idxCost = (C * ciiSale) / ciiBuy + (I * ciiSale) / ciiImp;

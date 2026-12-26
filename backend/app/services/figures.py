@@ -65,7 +65,7 @@ async def load(start, branches=None):
     got = await asyncio.gather(
         _rows("properties", alive, ("id", "branch_id", "transaction", "service_type", "status", "occupancy", "published_at", "authorization.expiry")),
         _rows("deals", {**alive, "$or": [{"created_at": {"$gte": at}}, {"closed_at": {"$gte": at}}]},
-              ("id", "branch_id", "property_id", "stage", "closed_at", "created_at", "final_commission", "company_net_commission")),
+              ("id", "branch_id", "property_id", "lead_id", "stage", "closed_at", "created_at", "final_commission", "company_net_commission")),
         _rows("leases", br, ("id", "branch_id", "property_id", "status", "schedule.due_date", "schedule.amount", "schedule.paid")),
         _rows("rent_payments", {**br, "date": {"$gte": start}, "reversed": {"$ne": True}}, ("branch_id", "property_id", "lease_id", "date", "amount", "mgmt_fee_pct")),
         _rows("bookings", {**br, "check_out": {"$gte": start}}, ("branch_id", "property_id", "status", "check_in", "check_out", "nights", "gross", "room_revenue",
@@ -77,7 +77,7 @@ async def load(start, branches=None):
         _rows("expenses", {**br, "date": {"$gte": start}, "paid_from": {"$ne": "owner_funds"}, "reversed": {"$ne": True}}, ("branch_id", "property_id", "date", "amount", "category")),
         _rows("invoices", {**br, "status": {"$in": ["issued", "partially_paid", "paid"]}}, ("id", "branch_id", "type", "deal_id", "status", "total", "subtotal", "paid", "credited", "due_date")),
         _rows("payments", {"date": {"$gte": start}, "reversed": {"$ne": True}}, ("invoice_id", "date", "amount")),
-        _rows("site_visits", {**br, "status": "completed", "updated_at": {"$gte": at}}, ("branch_id", "property_id", "updated_at")),
+        _rows("site_visits", {**br, "status": "completed", "updated_at": {"$gte": at}}, ("branch_id", "property_id", "lead_id", "updated_at")),
         db.ledger_entries.aggregate([{"$match": {**br, "ledger": "company", "account": {"$regex": "^revenue:"}, "day": {"$gte": start}}},
                                      {"$group": {"_id": {"b": "$branch_id", "d": "$day", "way": "$direction"}, "t": {"$sum": "$amount"}}}]).to_list(None),
         db.lead_activities.aggregate([{"$match": {"created_at": {"$gte": at}, "kind": {"$nin": ["created", "duplicate_enquiry", "assigned"]}, "user_id": {"$ne": None}}},
@@ -174,13 +174,16 @@ def figures(data, p, located=False):
     arrivals = [b for b in stays if p.day(b["check_in"])]
     jobs = [w for w in data["work_orders"] if w["status"] in ("open", "assigned", "in_progress")]
     nights = sum(b["nights"] for b in arrivals)
+    visited = [v for v in data["visits"] if p.moment(v["updated_at"])]
+    visitors, dealt = {v["lead_id"] for v in visited if v.get("lead_id")}, {d.get("lead_id") for d in data["deals"]}
     return {
         "revenue": revenue, "by_service": {"brokerage": r2(brokerage), "management": r2(management), "shortstay": r2(shortstay), "other": r2(other)},
         "expenses": r2(spent), "net": r2(revenue - spent), "collected": None if located else r2(sum(e["amount"] for e in data["ledger"] if p.day(e["day"]))),
         "receivables": r2(sum(map(_open_amount, owed))), "overdue": r2(sum(_open_amount(i) for i in owed if i["due_date"] < today)),
         "rent_due": r2(due), "rent_paid": r2(got), "arrears": r2(late), "rent_collected": r2(sum(r["amount"] for r in rents)),
         "new_leads": len(new), "closed_leads": len(closed), "won_leads": sum(ld["stage"] == "won" for ld in closed),
-        "first_response_h": round(median(waits), 1) if waits else None, "visits_done": sum(p.moment(v["updated_at"]) for v in data["visits"]),
+        "first_response_h": round(median(waits), 1) if waits else None, "visits_done": len(visited),
+        "visitors": len(visitors), "visitors_with_deal": len(visitors & dealt),
         "deals_new": sum(p.moment(d["created_at"]) for d in data["deals"]), "deals_won": len(won), "commission": r2(brokerage),
         "managed": len(managed), "occupied": sum(x.get("occupancy") == "occupied" for x in managed), "units": len(homes),
         "ss_available": len(homes) * p.days, "ss_nights": sum(_nights(b, p) for b in stays), "ss_bookings": len(arrivals),

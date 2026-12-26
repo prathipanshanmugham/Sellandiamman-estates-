@@ -12,3 +12,4 @@ export const LANGUAGES = options(["english", "tamil", "hindi", "malayalam", "tel
 export const LOST = options([["budget_mismatch", "Budget did not fit"], ["bought_elsewhere", "Bought or rented elsewhere"], ["not_responding", "Not responding"], ["requirement_changed", "Requirement changed"], ["location_mismatch", "Location did not fit"], ["duplicate", "Duplicate"], ["other", "Other"]]);
 export const DEAL_TYPES = options([["sale", "Sale"], ["rent", "Rent"], ["lease", "Lease"]]);
 export const VISIT_TIMES = { morning: "in the morning", afternoon: "in the afternoon", evening: "in the evening" };
+export const INVOICE_FOR = options([["brokerage", "Commission"], ["management", "Property management"], ["shortstay", "Short stays"], ["marketing", "Marketing"], ["other", "Other"]]);
