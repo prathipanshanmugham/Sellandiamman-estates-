@@ -9,7 +9,8 @@ import { forget, useFilters, useGet, useShared } from "../../shared/load";
 import { PinMap } from "../../shared/place";
 import { useAuth } from "../../shared/session";
 import { IS_DEMO } from "../../shared/base";
-import { Badge, Load, Modal, More, PageHeader, Section, Tabs } from "../../shared/view";
+import { Badge, Load, Modal, PageHeader, Section, Tabs } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 
 const branchFields = (managers) => [
   { name: "name", label: "Name", required: true, max: 60 }, { name: "code", label: "Short code", placeholder: "ERD", max: 8 }, { name: "city", label: "Town", required: true }, { name: "district", label: "District" },

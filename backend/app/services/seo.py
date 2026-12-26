@@ -444,11 +444,11 @@ async def sitemap_xml(base):
 
 
 def robots_txt(base):
+    agents = "".join(f"User-agent: {bot}\n" for bot in ("*", *AI_BOTS))
     closed = "".join(f"Disallow: {p}\n" for p in PRIVATE)
-    rules = f"Allow: /\nAllow: /api/public/\n{closed}Disallow: /api/\n"
-    out = ("# Search engines and AI assistants are welcome to read the public pages. Private areas are closed.\n"
-           f"# A plain-text summary for AI assistants: {base}/llms.txt\n\nUser-agent: *\n{rules}\n")
-    return out + "".join(f"User-agent: {bot}\n{rules}\n" for bot in AI_BOTS) + f"Sitemap: {base}/sitemap.xml\n"
+    return ("# Search engines and AI assistants are welcome to read the public pages. Private areas are closed.\n"
+            f"# A plain-text summary for AI assistants: {base}/llms.txt\n\n{agents}Allow: /\nAllow: /api/public/\n{closed}Disallow: /api/\n\n"
+            f"Sitemap: {base}/sitemap.xml\n")
 
 
 async def llms_text(base, full=False):

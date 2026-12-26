@@ -9,7 +9,8 @@ import { fmtDate, fmtDateTime, fmtWhen, num, options, today } from "../../shared
 import { copyText } from "../../shared/links";
 import { useFilters, useGet, usePaged } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, DataTable, Do, Facts, Filters, Load, Modal, More, PageHeader, Pick, Section, Tabs } from "../../shared/view";
+import { Badge, DataTable, Do, Facts, Filters, Load, Modal, PageHeader, Pick, Section, Tabs } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 
 const STATUS = { active: ["green", "Working"], paused: ["amber", "Paused"], revoked: ["red", "Ended"], expired: ["grey", "Expired"] };
 const NEVER = "delete anything, decide approvals, record money (rent, payments, invoices, expenses, payouts, prices), change logins, settings or the website, or open the passwords";

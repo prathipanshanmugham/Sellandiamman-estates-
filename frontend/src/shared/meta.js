@@ -1,6 +1,6 @@
 // Title, description, canonical address, social cards and structured data of the page that is open.
 import { useEffect } from "react";
-import { SITE_URL } from "./base";
+import { IS_DEMO, SITE_URL } from "./base";
 
 const NAME = "Sellandiamman Estates";
 function tag(kind, key, value) {
@@ -31,4 +31,15 @@ export function useMeta({ title, description, image, path, jsonLd, noindex } = {
       s.textContent = ld;
     } else s?.remove();
   }, [title, description, image, path, ld, noindex]);
+}
+
+/** The icon someone puts on their phone from a staff or customer page opens that side of the app, not the website. */
+export function useHomeScreenIcon(kind) {
+  useEffect(() => {
+    const link = document.querySelector('link[rel="manifest"]');
+    if (!link || IS_DEMO) return undefined;
+    const was = link.getAttribute("href");
+    link.setAttribute("href", `/manifest-${kind}.json`);
+    return () => link.setAttribute("href", was);
+  }, [kind]);
 }

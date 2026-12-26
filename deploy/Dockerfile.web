@@ -9,7 +9,7 @@ ARG MAP_TILES=""
 ARG MAP_ATTRIBUTION=""
 ENV REACT_APP_SITE_URL=$SITE_URL REACT_APP_MAP_TILES=$MAP_TILES REACT_APP_MAP_ATTRIBUTION=$MAP_ATTRIBUTION \
     GENERATE_SOURCEMAP=false CI=false
-RUN yarn build
+RUN yarn build && node pack.js build/static
 
 FROM caddy:2.8-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

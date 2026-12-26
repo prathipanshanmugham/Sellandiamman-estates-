@@ -2,11 +2,11 @@
 import { Suspense, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeftRight, ExternalLink, LogOut, MoreHorizontal, UserRound } from "lucide-react";
-import { Logo } from "../components/brand/Logo";
+import { Logo } from "../shared/brand/Logo";
 import { act } from "../shared/dialogs";
 import { Safe } from "../shared/errors";
 import { initials } from "../shared/format";
-import { useMeta } from "../shared/meta";
+import { useHomeScreenIcon, useMeta } from "../shared/meta";
 import { Notifications } from "../shared/notifications";
 import { homeFor, PORTAL_NAME, useAuth } from "../shared/session";
 import { Popover, PopoverClose } from "../shared/ui/popover";
@@ -37,6 +37,7 @@ export default function PortalFrame({ kind }) {
   const loc = useLocation();
   const [more, setMore] = useState(false);
   useMeta({ title: `${m.title} portal`, noindex: true });
+  useHomeScreenIcon("customer");
   useEffect(() => { setMore(false); window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => { document.body.dataset.tabbar = "1"; return () => { delete document.body.dataset.tabbar; }; }, []);
   const tabs = m.tabs.map(([key, text, Icon]) => ({ to: key ? `${home}/${key}` : home, end: !key, text, Icon, key: key || "home" }));

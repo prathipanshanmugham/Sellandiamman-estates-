@@ -12,7 +12,8 @@ import { Markdown } from "../../shared/markdown";
 import { POST_KINDS } from "../../shared/posts";
 import { useAuth } from "../../shared/session";
 import Share from "../../shared/Share";
-import { Do, Load, More, PageHeader, Section } from "../../shared/view";
+import { Do, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { AUDIENCE, PostBadge } from "./Insights";
 import { PICTURES, Text } from "./parts";
 

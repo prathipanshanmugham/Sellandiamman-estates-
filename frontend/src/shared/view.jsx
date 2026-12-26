@@ -1,12 +1,11 @@
 // The building blocks of every page: headings, tables, chips, figures, and the four states of anything that loads.
 import { Children, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, MoreHorizontal, RotateCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { errMsg } from "./api";
 import { isDay, label, num } from "./format";
 import { useDebounced } from "./load";
 import { Dialog } from "./ui/dialog";
-import { Popover, PopoverClose } from "./ui/popover";
 
 // ---------- Loading, failed, not found, empty ----------
 export function Waiting({ text = "Loading…", full = false }) {
@@ -213,17 +212,6 @@ export function DateRange({ frm, to, onChange, testids = ["from", "to"] }) {
 }
 
 // ---------- Actions ----------
-/** The less common actions of a record, behind one button. items: [text, onClick, {danger, to}] */
-export function More({ items, name = "More", small = !name, testid = "more-btn" }) {
-  const list = items.filter(Boolean);
-  if (!list.length) return null;
-  const cls = "block w-full rounded-sm px-3 py-2.5 text-left text-sm hover:bg-slate-100";
-  return (
-    <Popover className="w-60 p-1.5" trigger={<button type="button" className={`btn-line ${small ? "btn-sm" : ""}`} aria-label={name || "More"} data-testid={testid}><MoreHorizontal size={16} />{name}</button>}>
-      {list.map(([text, fn, o = {}]) => <PopoverClose asChild key={text}>{o.to ? <Link to={o.to} className={cls}>{text}</Link> : <button type="button" className={`${cls} ${o.danger ? "text-red-700" : ""}`} onClick={fn} data-testid={o.testid}>{text}</button>}</PopoverClose>)}
-    </Popover>
-  );
-}
 /** A button that waits for what it started, so a second press does nothing. */
 export function Do({ onClick, children, className = "btn-line", busyText, ...rest }) {
   const [busy, setBusy] = useState(false);

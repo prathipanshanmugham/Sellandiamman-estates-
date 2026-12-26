@@ -1,8 +1,8 @@
 // Questions and notices: const ok = await confirm({...}); const text = await ask({...}); and short messages (toasts).
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 import { errMsg } from "./api";
 import { copyText } from "./links";
+import { toast } from "./toast";
 import { Dialog } from "./ui/dialog";
 
 const Ctx = createContext(null);

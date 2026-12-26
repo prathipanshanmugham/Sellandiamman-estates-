@@ -9,7 +9,8 @@ import { fmtDate, fmtDateTime, inr, options } from "../../shared/format";
 import { useUnsaved } from "../../shared/guard";
 import { useDebounced, useGet, useMedia } from "../../shared/load";
 import { PORTAL_NAME, useAuth } from "../../shared/session";
-import { Do, ErrorBox, Line, Load, More, PageHeader, Section, Tabs } from "../../shared/view";
+import { Do, ErrorBox, Line, Load, PageHeader, Section, Tabs } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { AgreementBadge } from "../parts/Agreements";
 
 const FROM = { lease: ["Lease", "leases"], property: ["Property", "properties"], deal: ["Deal", "deals"], owner: ["Owner", "owners"], investment: ["Investment", "investors"], investor: ["Investor", "investors"] };

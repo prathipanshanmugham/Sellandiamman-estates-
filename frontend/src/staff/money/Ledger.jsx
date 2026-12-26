@@ -3,7 +3,8 @@ import { act, useDialog } from "../../shared/dialogs";
 import { fmtDate, inr, inrShort, label } from "../../shared/format";
 import { useGet, useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { DataTable, DateRange, Filters, Load, More, PageHeader, SearchBox } from "../../shared/view";
+import { DataTable, DateRange, Filters, Load, PageHeader, SearchBox } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 
 const NOTE = { company: "income less costs", owner_funds: "rent and bills we hold for them", deposits: "we hold them until they leave", commission_payable: "to co-brokers and agents", shortstay_owner: "before their statement", investor_funds: "in and out of projects" };
 export const accountName = (a) => (a || "").split(":").map((x, i) => (i ? label(x).toLowerCase() : label(x))).join(", ");

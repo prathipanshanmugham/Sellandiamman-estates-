@@ -7,8 +7,10 @@ import { FormDialog, FormError, staffFor, useForm, useWindow } from "../../share
 import { fmtDate, fmtDateTime, inr, label, phoneText, today } from "../../shared/format";
 import { useDebounced, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Do, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { Badge, Do, Facts, History, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { ContactButtons } from "../../shared/contact";
+import { AgreementsPanel } from "../parts/Agreements";
 import { DocsPanel } from "../parts/Documents";
 import { OPEN } from "./Deals";
 
@@ -128,6 +130,7 @@ function Deal({ id }) {
                   </li>))}</ul>
               </Section>
               <DocsPanel kind="deal" id={d.id} note="Tick “The buyer can see it” to show a paper in their portal." />
+              <AgreementsPanel kind="deal" id={d.id} />
             </div>
             <div className="min-w-0 space-y-4 sm:space-y-6">
               <Section title="Commission" testid="commission-section">

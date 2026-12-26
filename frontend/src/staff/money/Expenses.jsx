@@ -4,7 +4,8 @@ import { FormDialog } from "../../shared/form";
 import { fmtDate, inr, label, options, today } from "../../shared/format";
 import { useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, DataTable, DateRange, Filters, Kpi, Kpis, More, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { Badge, DataTable, DateRange, Filters, Kpi, Kpis, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 
 const USUAL = ["marketing", "office_rent", "salaries", "travel", "utilities", "software", "maintenance", "professional_fees", "other"];
 

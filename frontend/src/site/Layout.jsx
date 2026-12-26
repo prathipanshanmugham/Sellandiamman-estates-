@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation } from "react-router-dom";
 import { Eye, Facebook, Globe, Heart, Instagram, Linkedin, Mail, MapPin, Menu, MessageCircle, Phone, UserRound, X, Youtube } from "lucide-react";
-import { Logo } from "../components/brand/Logo";
+import { Logo } from "../shared/brand/Logo";
 import { visitStore } from "../shared/base";
 import { Safe } from "../shared/errors";
 import { phoneText } from "../shared/format";

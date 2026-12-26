@@ -9,7 +9,8 @@ import { slugify } from "../../shared/links";
 import { forget, useFilters, useGet } from "../../shared/load";
 import { Markdown } from "../../shared/markdown";
 import { useAuth } from "../../shared/session";
-import { Badge, Do, Line, Load, More, PageHeader, Section, Tabs } from "../../shared/view";
+import { Badge, Do, Line, Load, PageHeader, Section, Tabs } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { ListEdit, PhotoPick, swap, Text, UpDown } from "./parts";
 
 const BLOCKS = {

@@ -58,7 +58,7 @@ is logged for 90 days, and changes show in the audit log as "person (AI agent: n
 statements (PDF) and shared documents.
 
 **Brand** – the Sellandiamman logo (grey S, red A, SELLANDIAMMAN wordmark, ESTATES) is traced from the supplied artwork
-into vector geometry by `scripts/brand/build_brand.py`, which writes `frontend/src/components/brand/mark.js`,
+into vector geometry by `scripts/brand/build_brand.py`, which writes `frontend/src/shared/brand/mark.js`,
 `backend/brand.py` (PDF headers) and every icon, favicon, lockup and the social share image in `frontend/public`.
 
 ## Layout

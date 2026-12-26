@@ -8,8 +8,10 @@ import { addDays, areaLabel, fmtDate, fmtDateTime, inr, label, options, phoneTex
 import { mapsUrl, shareUrl, waShare } from "../../shared/links";
 import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Do, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { Badge, Do, Facts, History, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
+import { AgreementsPanel } from "../parts/Agreements";
 import { DocsPanel } from "../parts/Documents";
 import { CATEGORY, isLand, KIND, SERVICE, STATUS, stepText } from "./choices";
 import { ownerFields } from "./Owners";
@@ -108,6 +110,7 @@ function Property({ id }) {
               {p.leases?.length > 0 && <Section title="Leases">{p.leases.map((l) => <Line key={l.id} to={`/erp/leases/${l.id}`} title={l.tenant_name} sub={`${l.code} · ${inr(l.rent)} a month · until ${fmtDate(l.end_date)}`} right={<Badge v={l.status} />} />)}</Section>}
               {p.deals?.length > 0 && <Section title="Deals">{p.deals.map((d) => <Line key={d.id} to={`/erp/deals/${d.id}`} title={d.title} sub={d.code} right={<Badge v={d.stage} />} />)}</Section>}
               <DocsPanel kind="property" id={id} />
+              <AgreementsPanel kind="property" id={id} />
               <Section title="On and off the website" testid="publication-history"><History empty="It has not been on the website yet." items={[...(p.publication_history || [])].reverse().map((h) => ({ text: `${label(h.action)}${h.notes ? `: ${h.notes}` : ""}`, meta: `${h.by} · ${fmtDateTime(h.at)}` }))} /></Section>
             </div>
           </div>

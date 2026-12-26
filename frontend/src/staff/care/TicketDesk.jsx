@@ -6,7 +6,8 @@ import { fmtDate, fmtDateTime, inr, label, options, phoneText } from "../../shar
 import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { PRIORITY, priorityText, Reply, Stars, Talk, TicketBadge, TicketFiles, TypePicker } from "../../shared/tickets";
-import { Do, Facts, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { Do, Facts, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
 import { ContactButtons } from "../../shared/contact";
 import { JobBadge, PAYER } from "./Repairs";

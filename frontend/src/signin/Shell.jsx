@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
-import { Logo } from "../components/brand/Logo";
+import { Logo } from "../shared/brand/Logo";
 import { asset } from "../shared/links";
+import { useHomeScreenIcon } from "../shared/meta";
 
 // Each kind of person has a sign-in page of their own. The account decides what opens after it.
 export const KINDS = {
@@ -15,6 +16,7 @@ export const KINDS = {
 
 export function Shell({ title, children, kind = "staff" }) {
   const k = KINDS[kind] || KINDS.staff;
+  useHomeScreenIcon(k === KINDS.staff ? "staff" : "customer");
   return (
     <div className="grid min-h-screen bg-white lg:grid-cols-2">
       <div className="relative hidden lg:block"><img src={asset(k.img)} alt="" className="absolute inset-0 h-full w-full object-cover" /><div className="absolute inset-0 bg-slate-900/70" />

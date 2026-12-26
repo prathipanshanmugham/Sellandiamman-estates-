@@ -7,7 +7,8 @@ import { Fields, FormDialog, useWindow } from "../../shared/form";
 import { addDays, fmtDate, fmtDateTime, fmtDay, inr, label, options, phoneText, plural, today } from "../../shared/format";
 import { useDebounced, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Do, Facts, History, Load, Modal, More } from "../../shared/view";
+import { Do, Facts, History, Load, Modal } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { ContactButtons } from "../../shared/contact";
 import { Platform, StayBadge } from "./parts";
 

@@ -8,7 +8,8 @@ import { telLink, waLink } from "../../shared/links";
 import { useGet, useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { priorityText } from "../../shared/tickets";
-import { Badge, Chips, DataTable, Do, Facts, Filters, History, Load, Modal, More, PageHeader, SearchBox, Tabs } from "../../shared/view";
+import { Badge, Chips, DataTable, Do, Facts, Filters, History, Load, Modal, PageHeader, SearchBox, Tabs } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
 import { DocsPanel } from "../parts/Documents";
 

@@ -9,7 +9,8 @@ import { fmtDate, fmtDateTime, inrShort, label, nowLocal, options, phoneText, pl
 import { waLink } from "../../shared/links";
 import { useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Do, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { Badge, Do, Facts, History, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
 import { DEAL_TYPES, LOST, OPEN_STAGES, VISIT_TIMES } from "../parts/choices";
 import { ContactButtons } from "../../shared/contact";

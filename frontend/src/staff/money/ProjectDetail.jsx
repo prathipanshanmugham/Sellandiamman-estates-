@@ -6,7 +6,8 @@ import { fmtDate, fmtDateTime, inr, inrShort, plural, today } from "../../shared
 import { photo } from "../../shared/links";
 import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { DataTable, Facts, Kpi, Kpis, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { DataTable, Facts, Kpi, Kpis, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { DocsPanel } from "../parts/Documents";
 import { BASIS, PAYOUTS, pct, PROJECT_KINDS, word } from "../../shared/projects";
 import { CoverPick, MoneyIn, projectFields, ProjectBadge } from "./investing";

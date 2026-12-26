@@ -8,7 +8,8 @@ import { Fields, FormDialog, FormError, useForm, useWindow } from "../../shared/
 import { addDays, fmtDate, fmtDateTime, inr, plural, today } from "../../shared/format";
 import { photo } from "../../shared/links";
 import { useGet, useShared } from "../../shared/load";
-import { Badge, Do, Load, Modal, More } from "../../shared/view";
+import { Badge, Do, Load, Modal } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { platformsOf, QuoteLines, useQuote } from "./Booking";
 import { Platform } from "./parts";
 

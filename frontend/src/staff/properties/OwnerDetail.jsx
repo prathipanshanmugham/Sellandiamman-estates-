@@ -5,8 +5,10 @@ import { FormDialog, useWindow } from "../../shared/form";
 import { addMonths, fmtDate, fmtMonth, inr, label, phoneText, thisMonth } from "../../shared/format";
 import { useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Facts, Line, Load, More, PageHeader, Section } from "../../shared/view";
+import { Badge, Facts, Line, Load, PageHeader, Section } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { ContactButtons } from "../../shared/contact";
+import { AgreementsPanel } from "../parts/Agreements";
 import { DocsPanel } from "../parts/Documents";
 import { LoginsPanel } from "../parts/Logins";
 import { PayoutBadge } from "../../shared/statement";
@@ -40,6 +42,7 @@ function Owner({ id }) {
             {o.leases.length > 0 && <Section title="Let at the moment">{o.leases.map((l) => <Line key={l.id} to={`/erp/leases/${l.id}`} title={l.tenant_name} sub={`${l.property_title} · until ${fmtDate(l.end_date)}`} right={inr(l.rent)} />)}</Section>}
             <LoginsPanel logins={o.portal_users.map((u) => ({ ...u, role: "owner" }))} canManage={o.can_manage_login} customerId={o.customer_id} name={o.name} email={o.email} note="They see their properties, rent, statements, bills and repairs." create={(v, once) => post(`/owners/${id}/portal-invite`, v, { once })} onChange={g.reload} />
             <DocsPanel kind="owner" id={id} />
+              <AgreementsPanel kind="owner" id={id} />
           </div>
           {(can("leases") || can("finance")) && <div className="min-w-0 space-y-4 sm:space-y-6">
             <Section title="Statement" testid="owner-statement-section" actions={<input type="month" className="inp !w-auto !py-1.5" value={month} max={thisMonth()} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Month" data-testid="statement-month-input" />}>

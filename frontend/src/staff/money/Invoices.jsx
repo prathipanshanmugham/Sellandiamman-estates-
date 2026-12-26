@@ -8,7 +8,8 @@ import { fmtDate, inr, payMethod, payOptions, phoneText, today } from "../../sha
 import { waLink } from "../../shared/links";
 import { useGet, useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Chips, DataTable, DateRange, Facts, Filters, Kpi, Kpis, Line, Load, Modal, More, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { Badge, Chips, DataTable, DateRange, Facts, Filters, Kpi, Kpis, Line, Load, Modal, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
 import { INVOICE_FOR } from "../parts/choices";
 

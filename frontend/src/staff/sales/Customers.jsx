@@ -5,7 +5,8 @@ import { FormDialog, staffFor } from "../../shared/form";
 import { fmtDate, label, options, phoneText } from "../../shared/format";
 import { useGet, useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Chips, DataTable, Do, Filters, Load, Modal, More, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { Chips, DataTable, Do, Filters, Load, Modal, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { CONTACT, CUSTOMER_TYPES, LANGUAGES } from "../parts/choices";
 
 const words = (t) => String(t || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);

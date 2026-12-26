@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import { createBrowserRouter, createHashRouter, Navigate, Outlet, RouterProvider, useParams } from "react-router-dom";
-import { Toaster } from "sonner";
 import { DemoLayer } from "@demo";
 import { IS_DEMO } from "./shared/base";
 import { DialogProvider } from "./shared/dialogs";
 import { page, RouteFault } from "./shared/errors";
 import { AuthProvider, Gate, Portal, PORTALS, SignedIn, Staff } from "./shared/session";
+import { Toasts } from "./shared/toast";
 import { Missing, Waiting } from "./shared/view";
 
 // Every page is its own small file, loaded when it is opened.
@@ -110,7 +110,7 @@ function Frame() {
   return (
     <AuthProvider><DialogProvider>
       <Suspense fallback={<Waiting full />}><Outlet /></Suspense>
-      <Toaster position="bottom-center" richColors closeButton />
+      <Toasts />
       {DemoLayer && <DemoLayer />}
     </DialogProvider></AuthProvider>
   );

@@ -6,7 +6,8 @@ import { fmtDate, fmtDateTime, phoneText } from "../../shared/format";
 import { mapsUrl, telLink, waLink } from "../../shared/links";
 import { useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Chips, DataTable, Do, More, PageHeader } from "../../shared/view";
+import { Badge, Chips, DataTable, Do, PageHeader } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { useCounts } from "../Layout";
 import { VISIT_TIMES } from "../parts/choices";
 

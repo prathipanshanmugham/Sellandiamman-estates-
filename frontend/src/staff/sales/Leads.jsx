@@ -6,7 +6,8 @@ import { FormDialog, staffFor } from "../../shared/form";
 import { fmtDateTime, inrShort, label, nowLocal, options, phoneText, plural } from "../../shared/format";
 import { useGet, useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Chips, DataTable, Filters, Load, More, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { Badge, Chips, DataTable, Filters, Load, PageHeader, Pick, SearchBox } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 import { CONTACT, INTERESTS, LEAD_TYPES, OPEN_STAGES, SOURCES, STAGES } from "../parts/choices";
 
 const TYPE_OF = { buy: "buyer", rent: "tenant", lease: "tenant", short_stay: "guest", sell: "seller", management: "landlord", commercial: "business", other: "buyer" };

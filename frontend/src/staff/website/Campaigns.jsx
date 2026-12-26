@@ -6,7 +6,8 @@ import { copyText } from "../../shared/links";
 import { useGet } from "../../shared/load";
 import { SITE_URL } from "../../shared/base";
 import { useAuth } from "../../shared/session";
-import { Badge, DataTable, More, PageHeader } from "../../shared/view";
+import { Badge, DataTable, PageHeader } from "../../shared/view";
+import { More } from "../../shared/ui/more";
 
 const CHANNELS = options([["social", "Facebook, Instagram"], ["search_ads", "Google ads"], ["whatsapp", "WhatsApp"], ["print", "Paper, banners"], ["portal", "Property portals"], ["referral", "Someone who sends people"], ["other", "Something else"]]);
 const channel = (c) => CHANNELS.find((x) => x.value === c)?.label || c || "-";

@@ -2,12 +2,13 @@
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, ExternalLink, LogOut, Menu, Search, UserRound, X } from "lucide-react";
-import { Logo } from "../components/brand/Logo";
+import { Logo } from "../shared/brand/Logo";
 import { branchPick, get, useBranchPick } from "../shared/api";
 import { store } from "../shared/base";
 import { Safe } from "../shared/errors";
 import { initials } from "../shared/format";
 import { useShared } from "../shared/load";
+import { useHomeScreenIcon } from "../shared/meta";
 import { Notifications } from "../shared/notifications";
 import { useAuth } from "../shared/session";
 import { Popover, PopoverClose } from "../shared/ui/popover";
@@ -90,6 +91,7 @@ function Account({ user, onLeave }) {
 }
 
 export default function StaffLayout() {
+  useHomeScreenIcon("staff");
   const { user, logout, can } = useAuth();
   const branch = useBranchPick();
   const nav = useNavigate();

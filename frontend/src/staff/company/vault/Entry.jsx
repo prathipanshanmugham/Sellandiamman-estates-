@@ -5,7 +5,8 @@ import { post } from "../../../shared/api";
 import { act, toast } from "../../../shared/dialogs";
 import { fmtDate } from "../../../shared/format";
 import { copyLater, copyText } from "../../../shared/links";
-import { Badge, Do, More } from "../../../shared/view";
+import { Badge, Do } from "../../../shared/view";
+import { More } from "../../../shared/ui/more";
 import { useSecondsTo, useVault } from "./lock";
 
 const SHOWN_FOR = 20; // seconds
