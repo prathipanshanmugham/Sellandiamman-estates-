@@ -24,7 +24,7 @@ _pages = Cache(60, 1000)
 catalogue.also_clear(_pages.clear)
 also_clear(_pages.clear)
 
-TX = {"sale": "for sale", "rent": "for rent", "lease": "for lease", "short_stay": "for short stays"}
+TX = website.FOR
 PER = {"per_month": " per month", "per_night": " per night", "per_sqft": " per sq.ft", "per_acre": " per acre", "per_cent": " per cent"}
 CAT = {"residential": "house", "apartment": "apartment", "villa": "villa", "land": "plot", "agricultural": "agricultural land",
        "commercial": "commercial property", "shop": "shop", "office": "office space", "industrial": "industrial plot",
@@ -97,23 +97,6 @@ def item_list(base, rows):
 
 def questions(rows):
     return {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q["q"], "acceptedAnswer": {"@type": "Answer", "text": q["a"]}} for q in rows]}
-
-
-def price_ranges(rows):
-    """"3 homes for rent, ₹8,000 to ₹22,000 per month": prices of the same kind only are put together."""
-    groups = {}
-    for p in rows:
-        kind = "lump" if p["transaction"] == "lease" and p.get("price_unit") == "total" else ""
-        groups.setdefault((p["transaction"], kind), []).append(p)
-    out = []
-    for (tx, kind), ps in groups.items():
-        prices = sorted(p["compare_price"] for p in ps if p.get("compare_price") and not p.get("price_on_request"))
-        text = f"{len(ps)} {'property' if len(ps) == 1 else 'properties'} {TX.get(tx, tx)}" + (" for a lump sum" if kind else "")
-        if prices:
-            per = "" if kind or tx == "sale" else " a night" if tx == "short_stay" else " a month"
-            text += (f" at {inr_short(prices[0])}" if prices[0] == prices[-1] else f", {inr_short(prices[0])} to {inr_short(prices[-1])}") + per
-        out.append(text)
-    return out
 
 
 async def places_with_counts():
@@ -288,28 +271,19 @@ async def listing(c, path, _query, listing_id):
 
 
 async def place(c, path, _query, town_slug, loc_slug=None):
-    town = next((t for t in c.towns if place_slug(t) == town_slug), None)
-    loc = next((x for x in c.towns[town]["localities"] if place_slug(x) == loc_slug), None) if town and loc_slug else None
-    if not town or (loc_slug and not loc):
+    x = await website.place(town_slug, loc_slug)
+    if not x:
         return missing("Place not found", "<h1>Place not found</h1><p><a href='/properties'>Browse properties</a></p>")
-    rows = [p for p in c.rows if catalogue.same(p.get("city"), town) and (not loc or catalogue.same(p.get("locality"), loc))]
-    where, n = f"{loc}, {town}" if loc else town, f"{len(rows)} verified {'property' if len(rows) == 1 else 'properties'}"
-    info = next((r for r in await all_places() if r["kind"] == ("locality" if loc else "city") and r["name"] == (loc or town) and r["city"] == town), {})
-    facts, branch, phone = price_ranges(rows), next((b for b in c.branches if catalogue.same(b.get("city"), town)), None), c.s.get("phone")
-    faq = [{"q": f"How many properties are listed in {where}?", "a": f"As of {today_ist().strftime('%d %B %Y')}, {c.name} lists {n} in {where}" + (f": {'; '.join(facts)}." if facts else ".")},
-           {"q": f"Who can help me buy, rent or lease property in {where}?", "a": f"{c.name}{' has a branch in ' + town if branch else ' covers ' + where} and can arrange site visits, "
-            f"verify documents and handle rental agreements." + (f" Call {phone}." if phone and "00000" not in phone else "")},
-           {"q": f"Can I list my property in {where} with {c.name}?", "a": "Yes. Submit it on the 'List your property' page; the team verifies ownership and agrees terms in writing before publishing."}]
-    up = f"/properties-in/{place_slug(town)}"
-    inside = "".join(f'<li><a href="{up}/{place_slug(x)}">{E(x)}</a> ({k})</li>' for x, k in sorted(c.towns[town]["localities"].items()))
-    intro = info.get("intro") or f"Homes, plots, shops, offices and industrial spaces for sale, rent and lease in {where}, verified by {c.name}."
-    body = (f"<nav><a href='/'>Home</a> / <a href='{up}'>{E(town)}</a>{' / ' + E(loc) if loc else ''}</nav><h1>Properties in {E(where)}</h1><p>{E(intro)}</p>"
-            + (f"<p>{E('; '.join(facts))}.</p>" if facts else "<p>No listings right now. Post your requirement and we will tell you when one comes up.</p>")
-            + cards(rows[:60]) + (f"<h2>Localities</h2><ul>{inside}</ul>" if inside and not loc else "")
-            + "<h2>Questions</h2>" + "".join(f"<h3>{E(q['q'])}</h3><p>{E(q['a'])}</p>" for q in faq) + (branches_html([branch], c.s) if branch else ""))
-    return Page(f"Property in {where} – sale, rent & lease", f"{n} in {where}: homes, plots, shops, offices and sheds. {'; '.join(facts)}"[:300], body, path,
-                ld=[crumbs(c.base, [("Home", "/"), (town, up), *([(loc, path)] if loc else [])]), questions(faq), item_list(c.base, rows)],
-                data={"/public/locations": await website.places()})
+    where, town, loc, up = x["name"], x["town"]["name"], x["locality"] and x["locality"]["name"], f"/properties-in/{town_slug}"
+    branch = next((b for b in c.branches if b["id"] == x["branch_id"]), None)
+    inside = "".join(f'<li><a href="{up}/{place_slug(n["name"])}">{E(n["name"])}</a> ({n["listings"]})</li>' for n in x["localities"])
+    body = (f"<nav><a href='/'>Home</a> / <a href='{up}'>{E(town)}</a>{' / ' + E(loc) if loc else ''}</nav><h1>Properties in {E(where)}</h1><p>{E(x['intro'])}</p>"
+            + (f"<p>{E('; '.join(x['facts']))}.</p>" if x["facts"] else "<p>No listings right now. Tell us what you look for and we will call you when one comes up.</p>")
+            + cards(x["items"]) + (f"<h2>Localities</h2><ul>{inside}</ul>" if inside else "")
+            + "<h2>Questions</h2>" + "".join(f"<h3>{E(q['q'])}</h3><p>{E(q['a'])}</p>" for q in x["faq"]) + (branches_html([branch], c.s) if branch else ""))
+    return Page(f"Property in {where} – sale, rent & lease", f"{x['count']} in {where}: homes, plots, shops, offices and sheds. {'; '.join(x['facts'])}"[:300], body, path,
+                ld=[crumbs(c.base, [("Home", "/"), (town, up), *([(loc, path)] if loc else [])]), questions(x["faq"]), item_list(c.base, x["items"])],
+                data={f"/public/places/{town_slug}{f'/{loc_slug}' if loc_slug else ''}": x})
 
 
 async def search(c, _path, query):

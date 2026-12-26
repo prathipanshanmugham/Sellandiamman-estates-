@@ -74,7 +74,7 @@ function Footer() {
         <div><p className={head}>Company</p><ul className="mt-3">{PAGES.map(([to, text]) => <li key={to}><Link className={item} to={to}>{text}</Link></li>)}</ul></div>
         <div className="col-span-2 lg:col-span-1" data-testid="footer-contact"><p className={head}>Contact</p>
           <div className="mt-3 space-y-3">{s.address && <p className="flex gap-2.5"><MapPin size={16} className="mt-0.5 shrink-0 text-slate-500" />{s.address}</p>}
-            {s.phone && <a href={telLink(s.phone)} className="flex gap-2.5 hover:text-white"><Phone size={16} className="mt-0.5 shrink-0 text-slate-500" />{phoneText(s.phone)}</a>}
+            {real(s.phone) && <a href={telLink(s.phone)} className="flex gap-2.5 hover:text-white"><Phone size={16} className="mt-0.5 shrink-0 text-slate-500" />{phoneText(s.phone)}</a>}
             {s.email && <a href={`mailto:${s.email}`} className="flex gap-2.5 break-all hover:text-white"><Mail size={16} className="mt-0.5 shrink-0 text-slate-500" />{s.email}</a>}
             {s.office_hours && <p className="text-slate-400">{s.office_hours}</p>}</div>
           {s.branches.length > 0 && <div className="mt-6"><p className={head}>Towns</p><p className="mt-2 flex flex-wrap gap-x-4" data-testid="footer-towns">{[...new Set(s.branches.map((b) => b.city))].map((city) => <Link key={city} className={item} to={placeUrl(city)}>{city}</Link>)}</p></div>}</div>
@@ -106,7 +106,7 @@ export default function SiteLayout() {
   const strip = "flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 text-center text-xs";
   return (
     <Site.Provider value={{ ...settings, branches, content }}>
-      <ScrollRestoration getKey={(l) => l.key} />
+      <ScrollRestoration getKey={(l) => (l.key === "default" ? `${l.pathname}${l.search}` : l.key)} />
       <div className="flex min-h-screen flex-col bg-white">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-3">To the page</a>
         {d.draft && <div className={`${strip} bg-amber-100 font-medium text-amber-900`} data-testid="draft-preview-banner"><Eye size={14} />This is the draft. Visitors still see the old version.<Link to="/erp/website" className="underline">Back to the editor</Link><button type="button" className="underline" onClick={d.leave}>Leave the draft</button></div>}

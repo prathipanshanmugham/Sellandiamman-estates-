@@ -52,6 +52,8 @@ def search(rows, transaction=None, category=None, city=None, locality=None, pinc
     kinds = {c for c in (category or "").split(",") if c}
     ways = {t for t in (transaction or "").split(",") if t}  # "rent,lease": both mean moving in without buying
     words = (q or "").lower().split()[:8]
+    area_of = (locality or "").strip().lower()
+    exact = any(same(p.get("locality"), area_of) for p in rows)  # a locality we know means that one; half a name finds all that fit
 
     def hidden(p):
         return bool(p.get("price_on_request") or not p.get("compare_price"))
@@ -62,7 +64,7 @@ def search(rows, transaction=None, category=None, city=None, locality=None, pinc
                 and (not ways or p.get("transaction") in ways)
                 and (not kinds or p.get("category") in kinds)
                 and (not city or same(p.get("city"), city))
-                and (not locality or locality.strip().lower() in (p.get("locality") or "").lower())
+                and (not area_of or (same(p.get("locality"), area_of) if exact else area_of in (p.get("locality") or "").lower()))
                 and (not pincode or p.get("pincode") == pincode)
                 and (hidden(p) or ((min_price is None or price >= min_price) and (max_price is None or price <= max_price)))
                 and (not bedrooms or (p.get("bedrooms") or 0) >= bedrooms)

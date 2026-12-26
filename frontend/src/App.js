@@ -17,6 +17,20 @@ const CustomerSignIn = at(signin, "CustomerSignIn");
 const NewPassword = at(signin, "NewPassword");
 const TwoStepFirst = at(() => import("./signin/Security"), "TwoStepFirst");
 
+// The website: the frame and the home page come first, the rest when it is opened
+const SiteLayout = at(() => import("./site/Layout"));
+const NoPage = at(() => import("./site/parts"), "NotFound");
+const texts = () => import("./site/Pages");
+const guides = () => import("./site/Insights");
+const Place = at(() => import("./site/Place"));
+const SITE = [
+  ["properties", at(() => import("./site/Catalogue"))], ["properties/:listingId", at(() => import("./site/PropertyPage"))], ["properties-in/:city", Place], ["properties-in/:city/:locality", Place],
+  ["shortlist", at(() => import("./site/Saved"))], ["list-property", at(() => import("./site/ListProperty"))], ["requirement", at(texts, "Requirement")], ["contact", at(texts, "Contact")],
+  ["services", at(texts, "Services")], ["services/:slug", at(texts, "Service")], ["about", at(texts, "About")], ["faq", at(texts, "Faq")], ["legal/:slug", at(texts, "Legal")],
+  ["insights", at(guides, "Insights")], ["insights/:slug", at(guides, "Article")],
+];
+const Home = at(() => import("./site/Home"));
+
 const StaffLayout = at(() => import("./staff/Layout"));
 // [path, what the role needs, page]
 const STAFF = [
@@ -119,7 +133,7 @@ const routes = [{
       { path: "*", element: <Missing what="This page" back="/erp" backLabel="Back to the to-do list" /> },
     ] },
     ...Object.keys(PORTALS).map(portal),
-    { path: "*", element: <Missing what="This page" back="/" backLabel="Home" /> },
+    { path: "/", element: <SiteLayout />, children: [{ index: true, element: <Home /> }, ...SITE.map(([path, Page]) => ({ path, element: <Page /> })), { path: "*", element: <NoPage /> }] },
   ],
 }];
 

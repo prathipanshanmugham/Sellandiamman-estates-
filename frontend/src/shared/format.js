@@ -80,4 +80,6 @@ export function priceLabel(p) {
 export const CATEGORIES = { residential: "House", apartment: "Apartment / flat", villa: "Villa", land: "Plot / land", agricultural: "Farm land", commercial: "Commercial building", shop: "Shop / showroom",
   office: "Office", industrial: "Industrial building", warehouse: "Warehouse / godown", factory_shed: "Factory shed", other: "Other" };
 export const FOR = { sale: "For sale", rent: "For rent", lease: "For lease", short_stay: "Short stay" };
+/** "Thindal, Erode"; a town with a locality of the same name is said once. */
+export const placeOf = (p) => [...new Set([p.locality, p.city].filter(Boolean))].join(", ");
 export const areaLabel = (v, unit) => (v ? `${num(v)} ${unit || "sq.ft"}` : null);

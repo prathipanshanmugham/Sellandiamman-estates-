@@ -55,6 +55,10 @@
   .hint { @apply mt-1 text-xs leading-snug text-slate-500; }
   /* the buttons at the end of a form in a window stay in sight */
   .form-end { @apply sticky -bottom-4 z-[1] -mx-4 !-mb-4 grid grid-cols-2 gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:!-mb-6 sm:flex sm:justify-end sm:px-6; }
+  /* cards side by side on a phone, moved with a finger; a grid on wider screens */
+  .swipe { @apply -mx-4 flex snap-x snap-mandatory scroll-pl-4 gap-4 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0; scrollbar-width: none; }
+  .swipe::-webkit-scrollbar { display: none; }
+  .swipe > * { @apply w-[82%] shrink-0 snap-start sm:w-auto; }
   .panel { @apply rounded-sm border border-slate-200 bg-white; }
   .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-500; }
   .chip-on { @apply border-slate-900 bg-slate-900 text-white hover:border-slate-900; }
