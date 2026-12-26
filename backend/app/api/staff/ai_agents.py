@@ -126,7 +126,7 @@ async def _agent_or_404(aid):
 async def ai_update(aid: str, body: dict, user=Depends(require("ai", "w"))):
     a = await _agent_or_404(aid)
     if a.get("revoked"):
-        raise HTTPException(409, "This agent's key was revoked. Make a new agent instead.")
+        raise HTTPException(409, "This agent's key was taken back. Make a new agent instead.")
     upd = _clean(body, partial=True)
     if "user_id" in body and body["user_id"] and body["user_id"] != a["user_id"]:
         upd["user_id"] = (await _works_as(user, body["user_id"]))["id"]
@@ -145,7 +145,7 @@ async def ai_update(aid: str, body: dict, user=Depends(require("ai", "w"))):
 async def ai_rotate(aid: str, request: Request, user=Depends(require("ai", "w"))):
     a = await _agent_or_404(aid)
     if a.get("revoked"):
-        raise HTTPException(409, "This agent's key was revoked. Make a new agent instead.")
+        raise HTTPException(409, "This agent's key was taken back. Make a new agent instead.")
     key = new_key()
     await db.ai_agents.update_one({"id": aid}, {"$set": {"key_hash": hash_key(key), "key_prefix": key[:10], "updated_at": now_iso()}, "$inc": {"key_version": 1}})
     await audit(user, "ai_agent_new_key", "ai_agents", aid, {"name": a["name"]})

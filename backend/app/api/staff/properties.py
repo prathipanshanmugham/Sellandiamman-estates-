@@ -255,7 +255,7 @@ class PhotoOrder(BaseModel):
 
 def _may_touch_photos(user):
     if not (can(user, "properties", "w") or can(user, "cms", "p")):
-        raise HTTPException(403, "You do not have permission for this action")
+        raise HTTPException(403, "Your role may not do this")
 
 
 @router.post("/properties/{pid}/photos")
@@ -316,13 +316,13 @@ async def transition(pid: str, body: TransitionIn, user=Depends(require("propert
     p = await get_scoped("properties", "properties", user, pid)
     cur, to = p["status"], body.to
     if to == "verified":
-        raise HTTPException(422, "Use the verification action to verify a property")
+        raise HTTPException(422, "Use “Check the papers” for this")
     if not can_transition(cur, to):
-        raise HTTPException(422, f"Cannot move from {cur} to {to}")
+        raise HTTPException(422, f"This property is {cur.replace('_', ' ')}, so it cannot be {to.replace('_', ' ')} next")
     if to == "published" and user.get("_agent"):
         raise HTTPException(403, "AI agents can't put a listing on the website. A person publishes it in the app.")
     if to not in P.next_steps(user, p):
-        raise HTTPException(403, "You are not authorised to publish listings" if to == "published" else "You do not have permission for this action")
+        raise HTTPException(403, "Your role may not put listings on the website" if to == "published" else "Your role may not do this")
     upd, history = {"status": to}, None
     if to == "published":
         missing = await P.blockers(p)
@@ -361,7 +361,7 @@ class RenewIn(BaseModel):
 async def verify(pid: str, body: VerifyIn, user=Depends(require("properties", "a"))):
     p = await get_scoped("properties", "properties", user, pid)
     if p["status"] not in ("verification_pending", "verified", "ready_to_market", "published", "under_offer"):
-        raise HTTPException(422, "Submit the property for verification first")
+        raise HTTPException(422, "Send it to be checked first")
     ok = body.ownership_verified and body.authorization_signed and body.authorization_expiry >= today_str()
     result = "verified" if ok else "rejected"
     await db.verifications.insert_one({"id": new_id(), "property_id": pid, **body.model_dump(), "result": result,
@@ -386,7 +386,7 @@ async def renew_authorisation(pid: str, body: RenewIn, user=Depends(require("pro
     if body.expiry < today_str():
         raise HTTPException(422, "Choose a date from today onwards")
     if (p.get("verification") or {}).get("status") != "verified":
-        raise HTTPException(422, "Verify the property first")
+        raise HTTPException(422, "Check the papers first")
     auth = {**(p.get("authorization") or {}), "expiry": body.expiry}
     await db.verifications.insert_one({"id": new_id(), "property_id": pid, "result": "authorisation renewed", "authorization_expiry": body.expiry,
                                        "notes": body.notes, "by": user["id"], "by_name": user["name"], "at": now_iso()})

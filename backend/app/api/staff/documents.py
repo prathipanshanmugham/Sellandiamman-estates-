@@ -100,7 +100,7 @@ async def doc_link(did: str, user=Depends(staff_user)):
     """A link that opens the file for five minutes."""
     d = await _document(did, user)
     if not may_open(user, d):
-        raise HTTPException(403, "KYC documents need elevated access" if d["doc_type"] == "kyc" else "You do not have permission for this action")
+        raise HTTPException(403, "Your role may not open KYC documents" if d["doc_type"] == "kyc" else "Your role may not do this")
     await audit(user, "document_link", "documents", did)
     return file_link(did, user["id"])
 

@@ -12,7 +12,7 @@ from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PORTAL_ROLES
 from app.core.text import DATE, contains, given
-from app.domain.tickets import ACTIVE, FLOW, SLA, STATUSES, TICKET_TYPES, cat_label
+from app.domain.tickets import ACTIVE, FLOW, SLA, SOON, STATUS_WORDS, STATUSES, TICKET_TYPES, cat_label
 from app.services.rent import lease_or_404
 from app.services.tickets import (
     cancel_job_of,
@@ -72,7 +72,7 @@ class WoIn(BaseModel):
 async def _ticket(user, tid):
     t = await db.tickets.find_one({"id": tid, **reach(user, "maintenance")}, {"_id": 0})
     if not t:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, "Request not found")
     return t
 
 
@@ -137,7 +137,7 @@ async def staff_create(body: StaffTicketIn, user=Depends(require("maintenance", 
     t = await create_ticket(data, user, "staff", body.channel, body.for_role)
     await tell_customer(t, f"We logged your request {t['code']}", t["title"])
     if t.get("assigned_to") and t["assigned_to"] != user["id"]:
-        await notify([t["assigned_to"]], f"Request {t['code']} assigned to you", t["title"], f"/erp/tickets/{t['id']}", dedupe=f"tka:{t['id']}:{t['assigned_to']}")
+        await notify([t["assigned_to"]], f"Request {t['code']} is yours now", t["title"], f"/erp/tickets/{t['id']}", dedupe=f"tka:{t['id']}:{t['assigned_to']}")
     return t
 
 
@@ -162,9 +162,9 @@ async def staff_update(tid: str, body: TicketPatch, user=Depends(require("mainte
     upd, events, at = {"updated_at": now_iso()}, [], now_iso()
     if body.status and body.status != t["status"]:
         if body.status not in FLOW[t["status"]]:
-            raise HTTPException(422, f"Cannot move a {t['status'].replace('_', ' ')} ticket to {body.status.replace('_', ' ')}")
+            raise HTTPException(422, f"This request is {STATUS_WORDS[t['status']]}, so it cannot be {STATUS_WORDS[body.status]} next")
         upd["status"] = body.status
-        events.append(f"Status: {body.status.replace('_', ' ')}")
+        events.append(STATUS_WORDS[body.status].capitalize())
         if body.status == "resolved":
             upd["resolved_at"] = at
         elif body.status == "closed":
@@ -175,24 +175,24 @@ async def staff_update(tid: str, body: TicketPatch, user=Depends(require("mainte
         if body.assigned_to:
             a = await db.users.find_one({"id": body.assigned_to, "active": True, "role": {"$nin": PORTAL_ROLES}}, {"_id": 0, "id": 1, "name": 1})
             if not a:
-                raise HTTPException(422, "Assign the ticket to a staff member")
+                raise HTTPException(422, "Choose a staff member")
             upd.update({"assigned_to": a["id"], "assigned_name": a["name"]})
-            events.append(f"Assigned to {a['name']}")
+            events.append(f"{a['name']} is looking after it")
             if a["id"] != user["id"]:
-                await notify([a["id"]], f"Request {t['code']} assigned to you", t["title"], f"/erp/tickets/{tid}", dedupe=f"tka:{tid}:{a['id']}")
+                await notify([a["id"]], f"Request {t['code']} is yours now", t["title"], f"/erp/tickets/{tid}", dedupe=f"tka:{tid}:{a['id']}")
         else:
             upd.update({"assigned_to": None, "assigned_name": None})
-            events.append("Unassigned")
+            events.append("Waiting for someone to look after it")
     if body.priority and body.priority != t["priority"]:
         upd.update({"priority": body.priority, "due_at": due_after(body.priority, 1, t["created_at"]),
                     "respond_by": due_after(body.priority, 0, t["created_at"])})
-        events.append(f"Priority: {body.priority}")
+        events.append(f"How soon: {SOON[body.priority]}")
     if body.category and body.category != t["category"]:
         if body.category not in TICKET_TYPES:
-            raise HTTPException(422, "Unknown category")
+            raise HTTPException(422, "Choose what kind of request it is")
         group = TICKET_TYPES[body.category][1]
         upd.update({"category": body.category, "group": group, "visible_to_owner": owner_may_see(group, t.get("for_role") or t["raised_by"]["role"])})
-        events.append(f"Type: {cat_label(body.category)}")
+        events.append(f"Now under: {cat_label(body.category)}")
     if not events and not body.note:
         return t
     msgs = [message(user, e, "staff", kind="event") for e in events]
@@ -211,7 +211,7 @@ async def staff_update(tid: str, body: TicketPatch, user=Depends(require("mainte
     await audit(user, "ticket_updated", "maintenance", tid, {k: v for k, v in upd.items() if k != "updated_at"})
     nt = {**t, **upd}
     if "status" in upd or body.note:
-        what = f"is {upd['status'].replace('_', ' ')}" if "status" in upd else "has a reply"
+        what = f"is {STATUS_WORDS[upd['status']]}" if "status" in upd else "has an answer"
         await tell_customer(nt, f"Your request {t['code']} {what}", body.note or t["title"])
     return {**nt, "messages": t["messages"] + msgs}
 
@@ -229,7 +229,7 @@ async def staff_message(tid: str, body: MessageIn, user=Depends(require("mainten
             upd["status"] = "acknowledged"
     await db.tickets.update_one({"id": tid}, {"$set": upd, "$push": {"messages": m}})
     if not body.internal:
-        await tell_customer(t, f"Reply on your request {t['code']}", body.text[:140])
+        await tell_customer(t, f"An answer to your request {t['code']}", body.text[:140])
     return m
 
 
@@ -244,9 +244,9 @@ async def to_work_order(tid: str, body: WoIn, user=Depends(require("maintenance"
     """Makes a repair job for a vendor from the request."""
     t = await _ticket(user, tid)
     if not t.get("property_id"):
-        raise HTTPException(422, "Link the ticket to a property first")
+        raise HTTPException(422, "Say which property it is about first")
     if t.get("work_order_id"):
-        raise HTTPException(409, "This ticket already has a work order")
+        raise HTTPException(409, "This request already has a repair job")
     if t["status"] in ("closed", "cancelled"):
         raise HTTPException(422, "This request is closed. Reopen it first.")
     wo = await create_work_order({"property_id": t["property_id"], "title": f"{t['title']} ({t['code']})", "description": t.get("description"),
@@ -257,10 +257,10 @@ async def to_work_order(tid: str, body: WoIn, user=Depends(require("maintenance"
     if t["status"] != "in_progress":
         upd["status"] = "in_progress"
     r = await db.tickets.update_one({"id": tid, "work_order_id": None}, {"$set": upd, "$push": {
-        "messages": message(user, f"Work order {wo['code']} raised", "staff", kind="event")}})
+        "messages": message(user, f"Somebody is being sent (job {wo['code']})", "staff", kind="event")}})
     if not r.modified_count:
         await db.work_orders.delete_one({"id": wo["id"]})
-        raise HTTPException(409, "This ticket already has a work order")
+        raise HTTPException(409, "This request already has a repair job")
     if upd.get("status"):
-        await tell_customer(t, f"Work has been scheduled for {t['code']}", t["title"])
+        await tell_customer(t, f"We are sending somebody for your request {t['code']}", t["title"])
     return {**t, **upd, "work_order": wo}

@@ -79,10 +79,10 @@ def _filter(user, name, frm, to):
 @router.get("/reports/{name}.csv")
 async def report_csv(name: str, frm: Optional[str] = None, to: Optional[str] = None, user=Depends(staff_user)):
     if name not in REPORTS:
-        raise HTTPException(404, "Unknown report")
+        raise HTTPException(404, "Report not found")
     if not may_download(user, name):
         await audit(user, "permission_denied", "reports", name)
-        raise HTTPException(403, "You do not have permission to export this report")
+        raise HTTPException(403, "Your role may not export this report")
     coll, _, field, cols = REPORTS[name]
     f = _filter(user, name, frm, to)
     await audit(user, "export", "reports", name, {"rows": await db[coll].count_documents(f), "from": frm, "to": to})

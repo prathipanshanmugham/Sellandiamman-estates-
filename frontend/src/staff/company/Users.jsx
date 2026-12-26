@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { patch, post } from "../../shared/api";
+import { del, patch, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { FormDialog, useWindow } from "../../shared/form";
 import { fmtDate, fmtDateTime, label, phoneText } from "../../shared/format";
@@ -9,7 +9,7 @@ import { PORTALS, PORTAL_NAME, useAuth } from "../../shared/session";
 import { Badge, Chips, DataTable, Do, Facts, Filters, Modal, PageHeader, SearchBox } from "../../shared/view";
 import { NewLogin, useLoginNotice } from "../parts/Logins";
 
-const state = (u) => (u.active ? "active" : u.invited || !u.last_login ? "invited" : "off");
+const state = (u) => (u.active ? "active" : u.invited ? "invited" : "off");
 const profile = (roles, branches, self) => [
   { name: "name", label: "Name", required: true, min: 2, max: 100 }, { name: "role", label: "Role", type: "select", required: true, readOnly: self, options: roles.map((r) => [r.key, r.label]), hint: self ? "Somebody else has to change your own role." : "The role decides what they see and may do." },
   { name: "branch_ids", label: "Works in", type: "ticks", options: branches.map((b) => [b.id, b.name]), hint: "Nothing ticked: all branches." },
@@ -35,6 +35,7 @@ export default function Users() {
     if (u.active && !await confirm({ title: `Switch ${u.name} off?`, body: "They are signed out at once and cannot sign in. Their work stays, and you can switch them on again.", okLabel: "Switch off", tone: "danger" })) return;
     act(async () => { await patch(`/users/${u.id}`, { active: !u.active }); await again(); }, u.active ? "Switched off" : "Switched on");
   };
+  const cancel = async (u) => { if (await confirm({ title: "Take the invitation back?", body: `The link sent to ${u.email} stops working and the login is removed.`, okLabel: "Take it back", tone: "danger" })) act(async () => { await del(`/users/${u.id}`); setSeen(null); await again(); }, "Taken back"); };
   const reset2 = async (u) => { if (await confirm({ title: `Reset 2-step sign-in for ${u.name}?`, body: "For a lost phone. They sign in with their password and set the second step up again.", okLabel: "Reset" })) act(async () => { await post(`/users/${u.id}/mfa-reset`); await again(); }, "Reset"); };
   const staff = f.kind === "staff";
   return (
@@ -58,7 +59,7 @@ export default function Users() {
           {one.role in PORTALS && <p className="text-sm">{one.customer_id && can("customers") ? <Link className="font-medium underline" to={`/erp/customers/${one.customer_id}`}>Open the customer record</Link> : one.owner_id && can("owners") ? <Link className="font-medium underline" to={`/erp/owners/${one.owner_id}`}>Open the owner record</Link> : one.investor_id && can("investors") && <Link className="font-medium underline" to={`/erp/investors/${one.investor_id}`}>Open the investor record</Link>}</p>}
           {w && <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:flex-wrap">
             {!(one.role in PORTALS) && <button type="button" className="btn-dark btn-sm" onClick={() => win.open("edit", one)} data-testid={`user-edit-${one.email}`}>Edit</button>}
-            {one.id !== user.id && <><Do className="btn-line btn-sm" onClick={() => link(one)}>Password link</Do><Do className="btn-line btn-sm" onClick={() => act(() => post(`/users/${one.id}/revoke-sessions`), "Signed out on every device")}>Sign out everywhere</Do>{one.mfa_enabled && <Do className="btn-line btn-sm" onClick={() => reset2(one)}>Reset 2-step</Do>}{!(state(one) === "invited") && <Do className={`btn-line btn-sm ${one.active ? "!text-red-700" : ""}`} onClick={() => flip(one)} data-testid={`user-toggle-${one.email}`}>{one.active ? "Switch off" : "Switch on"}</Do>}</>}
+            {one.id !== user.id && <>{state(one) !== "off" && <Do className="btn-line btn-sm" onClick={() => link(one)}>Password link</Do>}{state(one) === "active" && <Do className="btn-line btn-sm" onClick={() => act(() => post(`/users/${one.id}/revoke-sessions`), "Signed out on every device")}>Sign out everywhere</Do>}{one.mfa_enabled && <Do className="btn-line btn-sm" onClick={() => reset2(one)}>Reset 2-step</Do>}<Do className={`btn-line btn-sm ${state(one) === "off" ? "" : "!text-red-700"}`} onClick={() => (one.invited ? cancel(one) : flip(one))} data-testid={`user-toggle-${one.email}`}>{one.invited ? "Take the invitation back" : one.active ? "Switch off" : "Switch on"}</Do></>}
           </div>}
         </div>}
       </Modal>

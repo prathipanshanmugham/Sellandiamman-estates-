@@ -135,10 +135,10 @@ async def settle(owner, month, user, leave_out=()):
     oid = owner["id"]
     if month > today_str()[:7]:
         raise HTTPException(422, "That month has not started yet")
-    async with only_once(f"statement:{oid}:{month}", "Statement already settled for this month"):
+    async with only_once(f"statement:{oid}:{month}", "This month is settled already"):
         last = await db.owner_statements.find_one({"owner_id": oid}, {"_id": 0, "month": 1}, sort=[("month", -1)])
         if last and last["month"] >= month:
-            raise HTTPException(409, "Statement already settled for this month" if last["month"] == month else
+            raise HTTPException(409, "This month is settled already" if last["month"] == month else
                                 f"A later month ({period_text(last['month'])}) is already settled. Choose a month after it.")
         lines = [x for x in await waiting_lines(oid, min(month_end(month), today_str())) if x["id"] not in set(leave_out)]
         carry = await carried_over(oid)
@@ -188,7 +188,7 @@ async def pay_out(st, reference, day, user):
     r = await db.owner_statements.update_one({"id": st["id"], "payout_status": "pending_manual_transfer"}, {"$set": {
         "payout_status": "paid", "payout_reference": reference, "paid_on": day, "paid_at": now_iso(), "paid_by": user["name"]}})
     if not r.modified_count:
-        raise HTTPException(409, "Payout already recorded" if st["payout_status"] == "paid" else "There is nothing to pay out for this statement")
+        raise HTTPException(409, "This was paid out already" if st["payout_status"] == "paid" else "There is nothing to pay out for this statement")
     for key, v in (st.get("by_branch") or {"_none": {"net": st["net_payable"]}}).items():
         await post_ledger("owner_funds", "out" if v["net"] > 0 else "in", abs(v["net"]), "owner_statement", st["id"],
                           f"Owner payout {period_text(st['month'])} – {st['owner_name']}, ref {reference}", user, st["owner_id"], "owner_payout",

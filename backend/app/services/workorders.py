@@ -15,6 +15,7 @@ from app.services.ledger import post_ledger, reverse_for
 
 ACTIVE = ("open", "assigned", "in_progress")
 DONE = ("completed", "closed")
+WORDS = {"open": "without a vendor", "assigned": "with a vendor", "in_progress": "being done", "completed": "finished", "closed": "closed", "cancelled": "cancelled"}
 FLOW = {"open": ("assigned", "in_progress", "completed", "cancelled"), "assigned": ("open", "in_progress", "completed", "cancelled"),
         "in_progress": ("assigned", "completed", "cancelled"), "completed": ("closed", "in_progress"), "closed": ("in_progress",),
         "cancelled": ("open",)}
@@ -27,7 +28,7 @@ def event(user, text):
 async def work_order_or_404(wid, user):
     wo = await db.work_orders.find_one({"id": wid, **reach(user, "maintenance")}, {"_id": 0})
     if not wo:
-        raise HTTPException(404, "Work order not found")
+        raise HTTPException(404, "Repair job not found")
     return wo
 
 
@@ -62,7 +63,7 @@ async def create_work_order(data, user, ticket_id=None):
           "history": [event(user, "Created")], "created_by": user["id"], "created_at": now_iso()}
     await db.work_orders.insert_one(dict(wo))
     if prop.get("assigned_manager") != user["id"]:
-        await notify([prop.get("assigned_manager")], f"Work order {wo['code']}: {wo['title']}", prop["title"], f"/erp/maintenance?open={wo['id']}",
+        await notify([prop.get("assigned_manager")], f"Repair job {wo['code']}: {wo['title']}", prop["title"], f"/erp/maintenance?open={wo['id']}",
                      dedupe=f"wo:{wo['id']}")
     return wo
 
@@ -85,13 +86,13 @@ async def change_work_order(wo, data, user):
     if data.get("charge_to") == "tenant":
         await _tenant_lease(wo["property_id"])
     if st and st not in FLOW[wo["status"]]:
-        raise HTTPException(422, f"Cannot move from {wo['status'].replace('_', ' ')} to {st.replace('_', ' ')}")
+        raise HTTPException(422, f"This job is {WORDS[wo['status']]}, so it cannot be {WORDS[st]} next")
     if st == "completed":
         return await _complete({**wo, **data}, data, cost, done_on, note, user)
     if st and wo["status"] in DONE and st == "in_progress":
         return await _reopen(wo, data, note, user)
     upd = {**data, **({"status": st} if st else {}), "updated_at": now_iso()}
-    text = note or (f"Status: {st.replace('_', ' ')}" if st else "Details changed")
+    text = note or (WORDS[st].capitalize() if st else "Details changed")
     r = await db.work_orders.update_one({"id": wo["id"], "status": wo["status"]}, {"$set": upd, "$push": {"history": event(user, text)}})
     if not r.matched_count:
         raise HTTPException(409, "Someone else changed this job. Please refresh.")
@@ -104,7 +105,7 @@ async def change_work_order(wo, data, user):
 
 async def _complete(wo, data, cost, done_on, note, user):
     if cost is None:
-        raise HTTPException(422, "Actual cost is required to complete")
+        raise HTTPException(422, "Enter what the job cost")
     cost, day = r2(cost), done_on or today_str()
     if day > today_str():
         raise HTTPException(422, "The day the work was finished cannot be in the future")

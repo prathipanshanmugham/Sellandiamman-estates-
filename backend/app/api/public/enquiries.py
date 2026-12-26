@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core.audit import audit
-from app.core.clock import ist_now_str, now, now_iso, today_str
+from app.core.clock import ist_now_str, now, now_iso, say_time, today_str
 from app.core.config import JWT_ALG, JWT_SECRET
 from app.core.db import db
 from app.core.files import IMAGE_TYPES, save_upload
@@ -88,9 +88,9 @@ async def _ask_visit(body, lead, prop):
          "property_title": prop["title"], "property_code": prop["code"], "preferred_slot": body.preferred_slot, "notes": body.message,
          "agent_id": prop.get("assigned_agent") or lead.get("assigned_to"), "source": "website", "branch_id": lead.get("branch_id"), "created_at": now_iso()}
     await db.site_visits.insert_one(dict(v))
-    await add_activity(lead["id"], "site_visit", f"Visit requested on the website for {when.replace('T', ' ')} at {prop['code']}")
+    await add_activity(lead["id"], "site_visit", f"Visit to {prop['code']} asked for on the website: {say_time(when)}")
     if v["agent_id"]:
-        await notify([v["agent_id"]], f"Visit request: {lead['name']}", f"{prop['title']} · {when.replace('T', ' ')}",
+        await notify([v["agent_id"]], f"Visit request: {lead['name']}", f"{prop['title']} · {say_time(when)}",
                      f"/erp/leads/{lead['id']}", dedupe=f"vreq:{v['id']}")
 
 
@@ -171,15 +171,15 @@ async def owner_submission(
         return {"ok": True, "reference": "received"}
     await verify_human(request, cf_token)
     if not declaration:
-        raise HTTPException(422, "You must confirm you are the owner or authorised representative")
+        raise HTTPException(422, "Please confirm that you are the owner, or may act for the owner")
     if transaction not in TRANSACTIONS:
-        raise HTTPException(422, "Invalid intention")
+        raise HTTPException(422, "Choose what you want to do with the property")
     if category not in CATEGORIES:
-        raise HTTPException(422, "Invalid property category")
+        raise HTTPException(422, "Choose the kind of property")
     if pincode and not re.fullmatch(r"\d{6}", pincode):
-        raise HTTPException(422, "PIN code must be 6 digits")
+        raise HTTPException(422, "The PIN code has 6 digits")
     if len(photos) > 6:
-        raise HTTPException(422, "Up to 6 photos allowed")
+        raise HTTPException(422, "Up to 6 photos, please")
     phone, name = normalize_phone(phone), name.strip()
     if submission_key:
         done = await db.properties.find_one({"submission_key": submission_key}, {"_id": 0, "id": 1, "code": 1})
@@ -217,7 +217,7 @@ async def owner_submission(
                        "property_id": pid, "requirements": description, "preferred_contact": preferred_contact},
                       None, f"Owner submitted property {prop['code']} for review")
     await audit(None, "owner_submission", "properties", pid, {"photos": len(saved), "location": lat is not None})
-    await notify_roles(["super_admin", "director", "branch_manager"], f"Property submitted for verification: {prop['code']}",
+    await notify_roles(["super_admin", "director", "branch_manager"], f"An owner sent in a property: {prop['code']}",
                        f"{name} - {locality}, {city}", f"/erp/properties/{pid}", dedupe=f"sub:{pid}", branch_id=branch_id)
     return {"ok": True, "reference": prop["code"], "photo_token": _photo_token(pid)}
 
@@ -233,6 +233,6 @@ async def submission_photo(request: Request, token: str = Form(...), file: Uploa
     if t.get("typ") != "submission":
         raise HTTPException(403, "The time for adding photos has passed. Please send them to us on WhatsApp.")
     if await db.documents.count_documents({"entity_type": "property", "entity_id": t["pid"], "doc_type": "photo"}) >= 12:
-        raise HTTPException(422, "Up to 12 photos allowed")
+        raise HTTPException(422, "Up to 12 photos, please")
     await _keep_photo(t["pid"], await save_upload(file, IMAGE_TYPES, PHOTO_MAX))
     return {"ok": True}

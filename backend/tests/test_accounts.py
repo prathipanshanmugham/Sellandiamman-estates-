@@ -4,7 +4,7 @@ import uuid
 
 import pyotp
 import requests
-from helpers import ADMIN, API, DOMAIN, PASSWORD, admin, day, items, key, login, make_owner, new_login, ok, phone, tag, visitor
+from helpers import ADMIN, API, DOMAIN, PASSWORD, admin, day, items, key, login, make_lease, make_owner, new_login, ok, phone, tag, visitor
 
 NEW_PASSWORD = "Passw0rd!x"
 
@@ -170,6 +170,29 @@ class TestCustomerDoors:
         now = ok(s.get(f"{API}/auth/me"))
         assert now["role"] in other
         assert s.post(f"{API}/auth/switch", json={"role": "director"}).status_code in (403, 404, 422)
+
+    def test_an_invitation_can_be_taken_back(self):
+        """Sent to a wrong address: the link stops working and the login is gone."""
+        a, ls, email = admin(), make_lease(), f"wrong-{tag()}@example.com"
+        sent = ok(a.post(f"{API}/leases/{ls['id']}/tenant-login", json={"email": email}))
+        seen = ok(a.get(f"{API}/leases/{ls['id']}"))
+        assert [(u["email"], u["invited"]) for u in seen["tenant_logins"]] == [(email, True)]
+        ok(a.delete(f"{API}/customers/{seen['customer_id']}/logins/{sent['id']}"))
+        assert not ok(a.get(f"{API}/leases/{ls['id']}"))["tenant_logins"]
+        token = sent["activation_link"].split("token=")[1]
+        assert visitor().post(f"{API}/auth/reset-password", json={"token": token, "password": "Wrong@12345"}).status_code == 400
+
+    def test_links_sent_earlier_stop_working(self):
+        a, email = admin(), f"links-{tag()}@example.com"
+        c = ok(a.post(f"{API}/customers", json={"name": "TEST_Links", "phone": phone(), "types": ["buyer"]}))
+        made = ok(a.post(f"{API}/customers/{c['id']}/logins", json={"type": "buyer", "email": email}))
+        mine = f"{API}/customers/{c['id']}/logins/{made['id']}"
+        links = [made["activation_link"], ok(a.post(f"{mine}/link"))["activation_link"]]
+        used = [visitor().post(f"{API}/auth/reset-password", json={"token": x.split("token=")[1], "password": "Links@12345"}).status_code for x in reversed(links)]
+        assert used == [200, 400], "the older link opened the login a second time"
+        assert a.delete(mine).status_code == 409, "a login that is in use is switched off, not removed"
+        ok(a.patch(mine, json={"active": False}))
+        assert a.post(f"{mine}/link").status_code == a.post(f"{API}/users/{made['id']}/reset-link").status_code == 422, "no link for a login that is switched off"
 
     def test_owner_invite_and_staff_role_are_kept_apart(self):
         a, ow = admin(), make_owner()

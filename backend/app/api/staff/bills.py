@@ -125,7 +125,7 @@ async def waive_charge(cid: str, body: ReasonIn, user=Depends(require("leases", 
     if not r.modified_count:
         raise HTTPException(422, "This bill is already settled")
     await audit(user, "bill_waived", "leases", c["lease_id"], {"bill": c["code"], "reason": body.reason})
-    await notify(await tenant_user_ids(c), f"Bill waived: {c['label']}", "Nothing more to pay on this bill.", "/tenant/bills", dedupe=f"waived:{cid}")
+    await notify(await tenant_user_ids(c), f"Nothing more to pay: {c['label']}", "We let you off this bill.", "/tenant/bills", dedupe=f"waived:{cid}")
     return {"ok": True}
 
 
@@ -133,7 +133,7 @@ async def waive_charge(cid: str, body: ReasonIn, user=Depends(require("leases", 
 async def delete_charge(cid: str, user=Depends(require("leases", "w"))):
     c = await charge_or_404(cid, user)
     if c.get("paid") or await db.charge_payments.find_one({"charge_id": cid}, {"_id": 0, "id": 1}):
-        raise HTTPException(422, "A bill with payments cannot be deleted. Waive what is left instead.")
+        raise HTTPException(422, "A bill with payments cannot be removed. Let the tenant off what is left instead.")
     await db.lease_charges.delete_one({"id": cid})
     await db.payment_notices.update_many({"charge_id": cid, "status": "pending"}, {"$set": {
         "status": "rejected", "reason": "This bill was removed", "handled_by": user["name"], "handled_at": now_iso()}})
@@ -187,7 +187,7 @@ async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(takes_money)):
     rent = [p for p in parts if p["kind"] == "rent"]
     for_rent = amount if not bills else min(amount, r2(sum(p["amount"] for p in rent)))
     if amount > for_rent + sum(c["amount"] - (c.get("paid") or 0) for c in bills.values()) + 0.001:
-        raise HTTPException(422, "That is more than what this notice was for. Record the rest as rent on the lease.")
+        raise HTTPException(422, "That is more than the tenant told us about. Record the rest as rent on the lease.")
     if rent and for_rent > 0:
         rows = await record_rent(lease, for_rent, n["method"], day, f"notice-{nid}", user, rent[0].get("period"), n.get("reference"), "tenant_notice")
         receipts += [p["receipt_no"] for p in rows]

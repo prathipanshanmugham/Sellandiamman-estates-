@@ -67,7 +67,7 @@ async def create_deal(data, user, lead=None):
 async def accept_offer(d, offer, user):
     """One offer is accepted: it sets the value, the others are declined, and the listing shows 'under offer'."""
     if (d.get("commission") or {}).get("agreement_signed") and d.get("agreed_value") != offer["amount"]:
-        raise HTTPException(422, "Commission already agreed on a previous value; request a commission change")
+        raise HTTPException(422, "The commission was agreed on another price. Ask for a change of the commission first.")
     offers = [{**o, "status": "accepted" if o["id"] == offer["id"] else "declined" if o["status"] in ("pending", "countered", "accepted") else o["status"]}
               for o in d["offers"]]
     r = await db.deals.update_one({"id": d["id"], "offers": d["offers"]}, {
@@ -125,19 +125,19 @@ async def pay_split(d, index, reference, day, user):
 async def close_deal(d, user):
     c = d.get("commission")
     if not d.get("agreed_value"):
-        raise HTTPException(422, "Agreed value is required")
+        raise HTTPException(422, "Accept an offer before closing")
     if not c:
         raise HTTPException(422, "Set the commission before closing")
     if not c.get("agreement_signed"):
-        raise HTTPException(422, "A written commission agreement is required before closing")
+        raise HTTPException(422, "The commission must be agreed in writing before closing")
     if await db.approvals.find_one({"entity_id": d["id"], "status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1}):
-        raise HTTPException(422, "Resolve pending approvals before closing")
-    async with only_once(f"deal-close:{d['id']}", "Deal is already closed"):
+        raise HTTPException(422, "An approval is still waiting. It is decided before the deal can close.")
+    async with only_once(f"deal-close:{d['id']}", "This deal is already closed"):
         r = await db.deals.update_one({"id": d["id"], "stage": {"$nin": ["won", "cancelled"]}}, {
             "$set": {"stage": "won", "closed_at": now_iso(), "closed_on": today_str(), "final_commission": c["gross"], "company_net_commission": c["company_net"]},
             "$push": {"history": event(user, "Deal closed (won)", "Completed. Congratulations!")}})
         if not r.modified_count:
-            raise HTTPException(409, "Deal is already closed")
+            raise HTTPException(409, "This deal is already closed")
     for s in c.get("splits", []):
         await post_ledger("commission_payable", "in", s["amount"], "deal", d["id"], f"{s['kind'].replace('_', ' ')} share due to {s['party']} ({d['code']})",
                           user, s["party"], branch_id=d.get("branch_id"))
@@ -173,7 +173,7 @@ async def call_off(d, status, reason, user):
         "$set": {"stage": status, "cancel_reason": reason},
         "$push": {"history": event(user, f"{status.capitalize()}: {reason}", "This deal did not go ahead" if status == "cancelled" else None)}})
     if not r.modified_count:
-        raise HTTPException(422, "Deal is already closed")
+        raise HTTPException(422, "This deal is already closed")
     if status == "cancelled":
         await release_listing(d)
         await _move_lead(d, "matched", user, only_from="negotiation")  # the enquiry goes on: the customer may still want another property

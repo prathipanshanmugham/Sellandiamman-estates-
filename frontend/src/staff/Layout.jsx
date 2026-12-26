@@ -2,7 +2,7 @@
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, ExternalLink, LogOut, Menu, Search, UserRound, X } from "lucide-react";
-import { Logo } from "../shared/brand/Logo";
+import { Logo, Mark } from "../shared/brand/Logo";
 import { branchPick, get, useBranchPick } from "../shared/api";
 import { store } from "../shared/base";
 import { Safe } from "../shared/errors";
@@ -42,7 +42,7 @@ function BranchPicker({ user, className = "" }) {
   useEffect(() => { if (pick && branches && !mine.some((b) => b.id === pick)) branchPick.set(""); }, [branches]); // eslint-disable-line react-hooks/exhaustive-deps
   if (mine.length < 2) return mine.length ? <span className={`truncate px-1 text-xs text-slate-500 ${className}`} data-testid="branch-name">{mine[0].name}</span> : null;
   return (
-    <select className={`h-9 max-w-[9.5rem] truncate rounded-sm border px-2 text-xs ${pick ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"} ${className}`} value={pick} onChange={(e) => branchPick.set(e.target.value)} aria-label="Branch" data-testid="branch-picker">
+    <select className={`h-9 w-[6.75rem] truncate min-[360px]:w-auto min-[360px]:max-w-[9.5rem] rounded-sm border px-2 text-xs ${pick ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"} ${className}`} value={pick} onChange={(e) => branchPick.set(e.target.value)} aria-label="Branch" data-testid="branch-picker">
       <option value="">{user.all_branches ? "All branches" : "All my branches"}</option>
       {mine.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
     </select>
@@ -117,7 +117,7 @@ export default function StaffLayout() {
         {menu && <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-label="Menu"><div className="h-full w-72 max-w-[85vw] shadow-2xl"><SideMenu groups={groups} counts={todo.counts} onClose={() => setMenu(false)} /></div><button type="button" className="flex-1 bg-slate-950/50" onClick={() => setMenu(false)} aria-label="Close menu" /></div>}
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:px-6">
-            <div className="flex min-w-0 items-center gap-1"><button type="button" className="-ml-1 hidden p-2 sm:block lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={20} /></button><Link to="/erp" className="lg:hidden" aria-label="To do"><Logo size="sm" className="!h-5 sm:!h-6" /></Link>
+            <div className="flex min-w-0 items-center gap-1"><button type="button" className="-ml-1 hidden p-2 sm:block lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={20} /></button><Link to="/erp" className="shrink-0 lg:hidden" aria-label="To do">{(user.all_branches || user.branch_ids?.length > 1) && <Mark className="h-6 w-auto sm:hidden" />}<Logo size="sm" className={`!h-5 sm:!h-6 ${user.all_branches || user.branch_ids?.length > 1 ? "hidden sm:block" : ""}`} /></Link>
               <button type="button" className="hidden w-72 items-center gap-2 rounded-sm border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm text-slate-500 hover:border-slate-400 lg:flex" onClick={() => setSearch(true)}><Search size={15} />Find anything<kbd className="ml-auto text-xs text-slate-400">/</kbd></button></div>
             <div className="flex shrink-0 items-center gap-0.5">
               <BranchPicker user={user} />

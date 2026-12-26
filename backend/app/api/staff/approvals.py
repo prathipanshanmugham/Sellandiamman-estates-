@@ -47,7 +47,7 @@ async def _carry_out(ap, user):
     coll = {"commission_change": "deals", "ledger_reversal": "ledger_entries", "credit_note": "invoices", "booking_refund": "bookings"}[ap["kind"]]
     rec = await db[coll].find_one({"id": ap["entity_id"]}, {"_id": 0})
     if not rec:
-        raise HTTPException(404, "The record no longer exists")
+        raise HTTPException(404, "The record is no longer there")
     if ap["kind"] == "commission_change":
         if rec["stage"] in ("won", "cancelled"):
             raise HTTPException(422, "The deal was closed meanwhile, so its commission can no longer change")
@@ -66,14 +66,14 @@ async def decide(aid: str, body: DecideIn, user=Depends(staff_user)):
     if not ap:
         raise HTTPException(404, "Approval not found")
     if ap["kind"] not in _may_decide(user):
-        raise HTTPException(403, "You are not authorised to decide this approval")
+        raise HTTPException(403, "Your role does not decide this approval")
     if ap["requested_by"] == user["id"]:
         raise HTTPException(403, "You cannot approve your own request")
     done = {"decided_by": user["id"], "decided_by_name": user["name"], "decided_at": now_iso(), "decision_note": body.note}
     r = await db.approvals.update_one({"id": aid, "status": {"$in": ["pending", "failed"]}},
                                       {"$set": {**done, "status": "approved" if body.approve else "rejected"}})
     if not r.modified_count:
-        raise HTTPException(409, "Already decided")
+        raise HTTPException(409, "This was decided already")
     if body.approve:
         try:
             await _carry_out(ap, user)

@@ -22,6 +22,7 @@ from app.core.text import csv_cell, normalize_phone
 from app.services import customers as C
 from app.services.leads import anonymise_lead_record
 from app.services.logins import (
+    cancel_invitation,
     create_customer_login,
     customer_login_or_404,
     customer_logins,
@@ -157,7 +158,7 @@ async def import_csv(file: UploadFile = File(...), user=Depends(require("custome
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
         try:
             if not row.get("name") or not (row.get("phone") or row.get("email")):
-                raise ValueError("name and phone (or email) are required")
+                raise ValueError("Name and phone (or email) are needed")
             phone = normalize_phone(row["phone"]) if row.get("phone") else None
             existed = await db.customers.find_one(C.by_phone(phone) if phone else {"email": row["email"].lower(), **C.ALIVE}, {"_id": 0, "id": 1})
             types = [t.strip().lower() for t in re.split(r"[|,;]", row.get("types") or row.get("type") or "")]
@@ -333,6 +334,12 @@ async def switch_login(cid: str, uid: str, body: LoginPatch, user=Depends(requir
     account = await customer_login_or_404(await C.get_customer_or_404(user, cid), uid, user)
     await set_active(account, body.active, user)
     return {"ok": True, "active": body.active}
+
+
+@router.delete("/customers/{cid}/logins/{uid}")
+async def cancel_login(cid: str, uid: str, user=Depends(require("customers", "r"))):
+    """Only for an invitation that was not used yet."""
+    return await cancel_invitation(await customer_login_or_404(await C.get_customer_or_404(user, cid), uid, user), user)
 
 
 # ---------------- Data protection ----------------

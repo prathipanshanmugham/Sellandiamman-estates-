@@ -171,12 +171,12 @@ async def update_deal(did: str, body: DealPatch, user=Depends(require("deals", "
     if not upd:
         return d
     said = {"closing": "Paperwork and registration under way", "agreement": "Agreement being prepared"}.get(upd.get("stage"))
-    text = f"Stage: {upd['stage']}" if "stage" in upd else f"Updated {', '.join(k.replace('_', ' ') for k in upd)}"
+    text = f"Moved to {upd['stage']}" if "stage" in upd else f"Changed: {', '.join(k.replace('_', ' ') for k in upd)}"
     await db.deals.update_one({"id": did}, {"$set": {**upd, "updated_at": now_iso()}, "$push": {"history": D.event(user, text, said)}})
     if upd.get("stage") == "negotiation" and d["stage"] in ("agreement", "closing"):
         await D.release_listing(d)
     if upd.get("assigned_to") and upd["assigned_to"] != d.get("assigned_to"):
-        await notify([upd["assigned_to"]], f"Deal assigned to you: {d['code']}", d["title"], f"/erp/deals/{did}", dedupe=f"deal:{did}:{upd['assigned_to']}")
+        await notify([upd["assigned_to"]], f"A deal for you: {d['code']}", d["title"], f"/erp/deals/{did}", dedupe=f"deal:{did}:{upd['assigned_to']}")
     return {**d, **upd}
 
 
@@ -210,7 +210,7 @@ async def offer_status(did: str, oid: str, body: OfferStatus, user=Depends(requi
 async def set_commission(did: str, body: CommissionIn, user=Depends(require("deals", "w"))):
     d = await _deal(did, user)
     if d["stage"] in ("won", "cancelled"):
-        raise HTTPException(422, "Commission cannot be changed after closing; use an approved adjustment")
+        raise HTTPException(422, "The deal is closed, so its commission can no longer change")
     if not d.get("agreed_value"):
         raise HTTPException(422, "Accept an offer to set the agreed value first")
     payload = body.model_dump()

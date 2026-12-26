@@ -156,7 +156,7 @@ class Sync:
         if others:  # Booking.com, for one, shows its own reservations as closed dates
             self.out["conflicts"] += 1
             await self.tell(f"Check {self.label}: {self.prop['title']}",
-                            f"{self.label} shows {e['start']} to {e['end']} as taken, but {others[0]['code']} is booked here. "
+                            f"{self.label} shows {say_days(e['start'], e['end'])} as taken, but {others[0]['code']} is booked here. "
                             f"If {self.label} sold these nights, one booking has to move.", f"blkclash:{self.c['id']}:{e['uid']}")
 
     async def is_echo(self, e, bookings):
@@ -187,7 +187,7 @@ class Sync:
                 raise
             bk = await make_booking(body, SYSTEM, "conflict", "ical", extra)
             self.out["conflicts"] += 1
-            await self.tell(f"Double booking: {self.prop['title']}", f"{self.label} has {e['start']} to {e['end']} ({bk['code']}), which clashes: {ex.detail}",
+            await self.tell(f"Double booking: {self.prop['title']}", f"{self.label} has {say_days(e['start'], e['end'])} ({bk['code']}). {ex.detail}",
                             f"conflict:{bk['id']}", ROLES + ["director"])
 
     async def known(self, b, e):
@@ -212,7 +212,7 @@ class Sync:
                 await db.booking_nights.delete_one({"booking_id": b["id"], "night": night})
         except HTTPException as ex:
             self.out["conflicts"] += 1
-            await self.tell(f"Double booking: {self.prop['title']}", f"{b['code']} moved to {e['start']} – {e['end']} on {self.label}, which clashes: {ex.detail}",
+            await self.tell(f"Double booking: {self.prop['title']}", f"{b['code']} moved to {say_days(e['start'], e['end'])} on {self.label}. {ex.detail}",
                             f"moveclash:{b['id']}:{e['start']}:{e['end']}", ROLES + ["director"])
             if b["status"] == "checked_in":  # the guest is in the home: staff sort it out, nothing changes by itself
                 return

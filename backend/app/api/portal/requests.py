@@ -162,7 +162,7 @@ async def _writable(user, tid):
 async def my_message(tid: str, body: TextIn, user=Depends(portal_user)):
     t = await _writable(user, tid)
     if t["status"] == "cancelled":
-        raise HTTPException(422, "This request was cancelled. Raise a new one.")
+        raise HTTPException(422, "This request was cancelled. Please send a new one.")
     m = message(user, body.text.strip(), user["role"])
     await db.tickets.update_one({"id": tid}, {"$set": {"updated_at": now_iso(), "last_message_at": now_iso(), "unread_staff": True},
                                               "$push": {"messages": m}})
@@ -203,9 +203,9 @@ async def my_cancel(tid: str, body: CancelIn, user=Depends(portal_user)):
 async def my_reopen(tid: str, body: ReopenIn, user=Depends(portal_user)):
     t = await _writable(user, tid)
     if t["status"] not in ("resolved", "closed"):
-        raise HTTPException(422, "Only a resolved request can be reopened")
+        raise HTTPException(422, "Only a finished request can be opened again")
     if t.get("closed_at") and t["closed_at"] < (now() - timedelta(days=30)).isoformat():
-        raise HTTPException(422, "This request was closed more than 30 days ago. Please raise a new one.")
+        raise HTTPException(422, "This request was closed more than 30 days ago. Please send a new one.")
     text = (body.text or "").strip() or "It is still not fixed"
     upd = {"status": "in_progress", "resolved_at": None, "closed_at": None, "rating": None, "due_at": due_after(t["priority"], 1),
            "updated_at": now_iso(), "last_message_at": now_iso(), "unread_staff": True}
@@ -223,7 +223,7 @@ async def my_reopen(tid: str, body: ReopenIn, user=Depends(portal_user)):
 async def my_rate(tid: str, body: RateIn, user=Depends(portal_user)):
     t = await _writable(user, tid)
     if t["status"] not in ("resolved", "closed"):
-        raise HTTPException(422, "You can rate a request once it is resolved")
+        raise HTTPException(422, "You can rate a request once it is done")
     rating = {"stars": body.stars, "comment": body.comment, "at": now_iso()}
     said = f"Rated {body.stars}/5" + (f": {body.comment}" if body.comment else "")
     await db.tickets.update_one({"id": tid}, {

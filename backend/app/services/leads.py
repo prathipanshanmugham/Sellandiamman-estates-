@@ -45,7 +45,7 @@ async def _asked_again(lead, data, note, user):
     """The same person asks again: what they want now is kept as its own entry, and gaps in the enquiry are filled."""
     asked = {k: data.get(k) for k in ASKED if data.get(k) not in (None, "")}
     prop = await db.properties.find_one({"id": data.get("property_id")}, {"_id": 0, "code": 1, "title": 1}) if data.get("property_id") else None
-    await add_activity(lead["id"], "duplicate_enquiry", note or "Repeat enquiry received", user,
+    await add_activity(lead["id"], "duplicate_enquiry", note or "They asked again", user,
                        {"asked": {**asked, **({"property_code": prop["code"], "property_title": prop["title"]} if prop else {})}})
     upd = {k: data[k] for k in FILL if data.get(k) not in (None, "") and lead.get(k) in (None, "")}
     if data.get("marketing_consent"):
@@ -88,9 +88,9 @@ async def create_lead(data, user, note=None):
         "branch_id": lead["branch_id"], "rm_id": lead.get("assigned_to"), "preferred_contact": lead.get("preferred_contact"),
         "marketing_consent": data.get("marketing_consent")}, user)
     lead["customer_id"] = c and c["id"]
-    await add_activity(lead["id"], "created", note or "Lead created", user)
+    await add_activity(lead["id"], "created", note or "Enquiry added", user)
     if lead.get("assigned_to") and lead["assigned_to"] != (user or {}).get("id"):
-        await notify([lead["assigned_to"]], f"New lead assigned: {lead['name']}", lead.get("requirements") or "",
+        await notify([lead["assigned_to"]], f"An enquiry for you: {lead['name']}", lead.get("requirements") or "",
                      f"/erp/leads/{lead['id']}", dedupe=f"assign:{lead['id']}:{lead['assigned_to']}")
     return lead, False
 
@@ -104,7 +104,7 @@ async def set_stage(lead, stage, user, reason=None):
     if stage in CLOSED:
         upd["next_follow_up"] = None
     await db.leads.update_one({"id": lead["id"]}, {"$set": upd})
-    await add_activity(lead["id"], "stage_change", f"Stage: {lead['stage']} → {stage}" + (f" ({reason})" if upd["lost_reason"] else ""), user)
+    await add_activity(lead["id"], "stage_change", f"Moved from {lead['stage'].replace('_', ' ')} to {stage.replace('_', ' ')}" + (f" ({reason})" if upd["lost_reason"] else ""), user)
     return upd
 
 

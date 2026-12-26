@@ -64,7 +64,7 @@ export const plural = (n, one, many = `${one}s`) => `${num(n)} ${Number(n) === 1
 /** 1st, 2nd, 5th, 21st */
 export const nth = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th"}`;
 export const initials = (name) => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91\u00a0${m[1]}\u00a0${m[2]}` : p || "-"; };
+export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91\u00a0${m[1]} ${m[2]}` : p || "-"; };
 
 export const PAY_METHODS = { upi: "UPI", bank_transfer: "Bank transfer", cheque: "Cheque", cash: "Cash", card: "Card", deposit: "From the deposit" };
 export const payMethod = (m) => PAY_METHODS[m] || label(m);

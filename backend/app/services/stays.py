@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.core.access import can, check_branch, reach
 from app.core.audit import audit
-from app.core.clock import now_iso, today_str
+from app.core.clock import now_iso, say_day, say_days, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.text import DATE, normalize_phone
@@ -71,7 +71,7 @@ def _work_out(m):
 async def _taken_by(pid, nights, besides):
     row = await db.booking_nights.find_one({"property_id": pid, "night": {"$in": nights}, "booking_id": {"$ne": besides}}, {"_id": 0, "booking_id": 1})
     other = await db.bookings.find_one({"id": (row or {}).get("booking_id")}, {"_id": 0, "code": 1}) or {}
-    return HTTPException(409, f"Dates overlap with booking {other.get('code', 'another booking')}")
+    return HTTPException(409, f"These dates overlap with booking {other.get('code', 'another booking')}")
 
 
 async def hold_nights(bid, pid, nights):
@@ -92,7 +92,7 @@ async def reserve_nights(bk):
     clash = await db.bookings.find_one({"property_id": bk["property_id"], "id": {"$ne": bk["id"]}, "status": {"$in": LIVE},
                                         "check_in": {"$lt": bk["check_out"]}, "check_out": {"$gt": bk["check_in"]}}, {"_id": 0, "code": 1})
     if clash:
-        raise HTTPException(409, f"Dates overlap with booking {clash['code']}")
+        raise HTTPException(409, f"These dates overlap with booking {clash['code']}")
     await hold_nights(bk["id"], bk["property_id"], list(each_night(bk["check_in"], bk["check_out"])))
 
 
@@ -108,7 +108,7 @@ async def blocked_by(property_id, check_in, check_out):
 async def check_not_blocked(property_id, check_in, check_out):
     blk = await blocked_by(property_id, check_in, check_out)
     if blk:
-        raise HTTPException(409, f"Dates are blocked ({(blk.get('reason') or 'closed').replace('_', ' ')}) from {blk['start']} to {blk['end']}")
+        raise HTTPException(409, f"The home is closed from {say_days(blk['start'], blk['end'])} ({(blk.get('reason') or 'closed').replace('_', ' ')})")
 
 
 # ---------------- Prices ----------------
@@ -139,7 +139,7 @@ async def make_booking(body: BookingIn, user, status="confirmed", source="staff"
     if user and user.get("role") not in (None, "system"):
         check_branch(user, prop.get("branch_id"))
     if prop.get("max_guests") and body.guests > prop["max_guests"]:
-        raise HTTPException(422, f"Maximum {prop['max_guests']} guests allowed")
+        raise HTTPException(422, f"This home takes up to {prop['max_guests']} guests")
     data = {**body.model_dump(), "platform_fee": body.platform_fee,
             "guest_phone": normalize_phone(body.guest_phone) if body.guest_phone else None,
             "mgmt_fee_pct": body.mgmt_fee_pct if body.mgmt_fee_pct is not None else (prop.get("mgmt_fee_pct") or 0)}
@@ -180,7 +180,7 @@ async def move_dates(b, check_in, check_out):
 async def change_booking(b, data, user):
     """Edits guest, money or (for our own bookings) dates. `data` holds only what changes."""
     if b.get("settled"):
-        raise HTTPException(422, "Settled bookings cannot be changed")
+        raise HTTPException(422, "A settled booking cannot be changed")
     if b["status"] in ("cancelled", "declined"):
         raise HTTPException(422, "This booking was cancelled")
     if "guest_phone" in data:
@@ -232,16 +232,16 @@ async def drop_cleaning(bid):
 async def move_booking(b, to, data, user):
     """Confirm, decline, check in, check out, or mark a guest who never came."""
     if to not in FLOW.get(b["status"], ()):
-        raise HTTPException(422, f"Cannot move from {b['status'].replace('_', ' ')} to {to.replace('_', ' ')}")
+        raise HTTPException(422, f"This booking is {b['status'].replace('_', ' ')}, so it cannot be {to.replace('_', ' ')} next")
     today, upd = today_str(), {"status": to, f"{to}_at": now_iso()}
     if to == "confirmed":
         await check_not_blocked(b["property_id"], b["check_in"], b["check_out"])
         await reserve_nights(b)
     if to == "checked_in" and today < b["check_in"]:
-        raise HTTPException(422, f"This guest arrives on {b['check_in']}. Change the dates first if they came early.")
+        raise HTTPException(422, f"This guest arrives on {say_day(b['check_in'])}. Change the dates first if they came early.")
     if to == "no_show":
         if today < b["check_in"]:
-            raise HTTPException(422, f"The guest is due on {b['check_in']}. Cancel the booking if they are not coming.")
+            raise HTTPException(422, f"The guest is due on {say_day(b['check_in'])}. Cancel the booking if they are not coming.")
         upd.update(kept_money(b, data.get("kept_amount") or 0))
     if to == "completed" and b["check_in"] < today < b["check_out"]:  # left early: the rest of the nights can be sold again
         upd.update({"check_out": today, "booked_until": b["check_out"], "nights": len(list(each_night(b["check_in"], today)))})
@@ -281,7 +281,7 @@ async def apply_booking_cancel(b, payload, user):
            "cancelled_at": now_iso(), **kept_money(b, kept or 0)}
     r = await db.bookings.update_one({"id": b["id"], "status": {"$in": ["confirmed", "conflict", "requested"]}, "settled": False}, {"$set": upd})
     if not r.modified_count:
-        raise HTTPException(409, "Booking cannot be cancelled in its current state")
+        raise HTTPException(409, "This booking can no longer be cancelled")
     await release_nights(b["id"])
     await drop_cleaning(b["id"])
     await audit(user, "booking_cancelled", "shortstay", b["id"], payload)
@@ -296,7 +296,7 @@ def can_settle(b):
 async def settle(b, user):
     """Shares out the money of a finished stay: our fee and the running costs come off, the rest is the owner's."""
     if b.get("settled"):
-        raise HTTPException(409, "Booking already settled")
+        raise HTTPException(409, "This booking is settled already")
     if not can_settle(b):
         raise HTTPException(422, "Only completed stays can be settled, or a cancelled one for which money was kept")
     if b.get("amounts_estimated"):
@@ -304,7 +304,7 @@ async def settle(b, user):
     r = await db.bookings.update_one({"id": b["id"], "settled": False}, {"$set": {
         "settled": True, "settled_at": now_iso(), "settled_on": today_str(), "payout_status": "in_next_statement" if b["owner_payout"] else "none"}})
     if not r.modified_count:
-        raise HTTPException(409, "Booking already settled")
+        raise HTTPException(409, "This booking is settled already")
     o, br, what = b.get("owner_id"), b.get("branch_id"), f"{b['code']} {b['property_title']}"
     await post_ledger("shortstay_owner", "in", b["net_after_platform"], "booking", b["id"], f"{what}: guest money less platform fee", user, o, "booking_net", br)
     await post_ledger("shortstay_owner", "out", b["management_fee"], "booking", b["id"], f"{what}: our fee", user, o, "mgmt_fee", br)

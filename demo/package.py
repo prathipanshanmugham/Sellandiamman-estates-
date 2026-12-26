@@ -39,6 +39,10 @@ style = re.sub(r"@font-face\{[^}]*\}", face, style)
 for u in re.findall(r"url\((\.\./media/[^)]+)\)", style):
     media_needed.add(u.replace("../", ""))
 (OUT / css).write_text(style)
+for f in (SITE / "static/css").glob("*.chunk.css"):  # styles of single parts, such as the map
+    text = f.read_text()
+    media_needed.update(u.replace("../", "") for u in re.findall(r"url\((\.\./media/[^)]+)\)", text))
+    (OUT / "static/css" / f.name).write_text(text)
 for m in media_needed:
     (OUT / "static" / m).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(SITE / "static" / m, OUT / "static" / m)

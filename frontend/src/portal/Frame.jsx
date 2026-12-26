@@ -44,7 +44,7 @@ export default function PortalFrame({ kind }) {
   const bar = tabs.length > 5 ? tabs.slice(0, 4) : tabs;
   const rest = tabs.slice(bar.length);
   const hidden = rest.some((t) => loc.pathname.startsWith(t.to));
-  const tab = (on) => `flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 pb-1.5 pt-2 text-[11px] font-medium ${on ? "text-slate-900" : "text-slate-500"}`;
+  const tab = (on) => `flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0 min-[360px]:px-1 pb-1.5 pt-2 text-[11px] font-medium ${on ? "text-slate-900" : "text-slate-500"}`;
   return (
     <div className="min-h-screen bg-slate-50" data-testid={`${kind}-portal`}>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
@@ -54,7 +54,7 @@ export default function PortalFrame({ kind }) {
       <main className="mx-auto min-h-[70vh] max-w-5xl px-4 pb-8 pt-5 sm:px-6 sm:pt-8"><Safe on={loc.pathname}><Suspense fallback={<Waiting />}><Outlet /></Suspense></Safe></main>
       <footer className="mx-auto max-w-5xl px-4 pb-24 text-xs leading-relaxed text-slate-500 sm:px-6 sm:pb-10">{m.foot}</footer>
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white sm:hidden" aria-label="Portal" data-testid={`${kind}-tabbar`}>
-        {bar.map((t) => <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => tab(isActive)}><t.Icon size={20} /><span className="max-w-full truncate">{t.text}</span></NavLink>)}
+        {bar.map((t) => <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => tab(isActive)}><t.Icon size={20} /><span className="max-w-full truncate max-[359px]:tracking-tight">{t.text}</span></NavLink>)}
         {rest.length > 0 && <Popover open={more} onOpenChange={setMore} className="w-56 p-1.5" trigger={<button type="button" className={tab(hidden)} data-testid={`${kind}-bar-more`}><MoreHorizontal size={20} />More</button>}>{rest.map((t) => <PopoverClose asChild key={t.to}><Link to={t.to} className={line}><t.Icon size={17} />{t.text}</Link></PopoverClose>)}</Popover>}
       </nav>
     </div>

@@ -89,7 +89,7 @@ async def _check_attempts(keys):
         if att and att["last"] < now() - timedelta(minutes=15):
             await db.login_attempts.delete_one({"identifier": key})
         elif att and att.get("count", 0) >= limit:
-            raise HTTPException(429, "Too many failed attempts. Try again in 15 minutes.")
+            raise HTTPException(429, "Too many wrong tries. Try again in 15 minutes.")
 
 
 async def _fail(keys):
@@ -114,10 +114,10 @@ async def login(body: LoginIn, request: Request, response: Response):
     known = next((a["password_hash"] for a in accounts if a.get("password_hash")), None)
     if not await verify_password(body.password, known):
         await _fail(keys)
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, "The email address or password is not right")
     accounts = [a for a in accounts if a.get("active")]
     if not accounts:
-        raise HTTPException(403, "This account is not active")
+        raise HTTPException(403, "This login is switched off")
     await db.login_attempts.delete_many({"identifier": {"$in": [k for k, _ in keys]}})
     user = _choose(accounts, body.portal)
     if user.get("mfa_enabled"):
@@ -134,7 +134,7 @@ async def mfa_login(body: MfaLoginIn, request: Request, response: Response):
         if p.get("typ") != "mfa":
             raise jwt.InvalidTokenError()
     except jwt.InvalidTokenError:
-        raise HTTPException(401, "Your sign-in step expired. Please sign in again.")
+        raise HTTPException(401, "That took too long. Please sign in again.")
     keys = ((f"mfa:{p['sub']}", 6),)
     await _check_attempts(keys)
     user = await db.users.find_one({"id": p["sub"], "active": True})
@@ -238,7 +238,7 @@ async def mfa_disable(body: DisableMfaIn, user=Depends(current_user)):
         raise HTTPException(422, "2-step sign-in is required for your role and cannot be turned off.")
     full = await _secrets(user)
     if not await verify_password(body.password, full.get("password_hash")):
-        raise HTTPException(400, "Password is incorrect")
+        raise HTTPException(400, "That password is not right")
     if not check_totp(full.get("mfa_secret"), body.code):
         raise HTTPException(400, "That code is not correct")
     await db.users.update_many({"email": user["email"]}, {"$set": {"mfa_enabled": False},
@@ -270,7 +270,7 @@ async def reset(body: ResetIn, request: Request):
 async def change_password(body: ChangeIn, user=Depends(current_user)):
     full = await _secrets(user)
     if not await verify_password(body.current_password, full.get("password_hash")):
-        raise HTTPException(400, "Current password is incorrect")
+        raise HTTPException(400, "Your current password is not right")
     await set_password(user["email"], await hash_password(body.new_password), user["sid"])
     await audit(user, "password_changed", "users", user["id"])
     return {"ok": True}

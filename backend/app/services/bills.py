@@ -10,7 +10,7 @@ from app.core.once import only_once
 from app.domain.money import r2, rupees
 from app.domain.rent import BILL_KINDS
 from app.services.ledger import post_ledger
-from app.services.logins import may_manage_login
+from app.services.logins import logins_for, may_manage_login
 from app.services.rent import check_received_on, lease_or_404, return_to_deposit, take_from_deposit
 
 OPEN = ("due", "partly_paid")
@@ -50,9 +50,7 @@ async def lease_extras(lease, user):
         c["payments"] = [p for p in pays if p["charge_id"] == c["id"]]
     notices = await db.payment_notices.find({"lease_id": lid}, {"_id": 0}).sort("created_at", -1).to_list(100)
     manages = may_manage_login(user, "tenant")
-    logins = await db.users.find({"role": "tenant", "customer_id": lease["customer_id"]},
-                                 {"_id": 0, "id": 1, "email": 1, "active": 1, "last_login": 1}).to_list(10) \
-        if manages and lease.get("customer_id") else []
+    logins = await logins_for("tenant", customer_id=lease["customer_id"]) if manages and lease.get("customer_id") else []
     tickets = await db.tickets.find({"lease_id": lid}, {"_id": 0, "id": 1, "code": 1, "title": 1, "status": 1,
                                                        "category": 1, "created_at": 1}).sort("created_at", -1).to_list(50)
     return {"charges": charges, "bills_due": r2(sum(c["balance"] for c in charges)), "payment_notices": notices,
@@ -70,7 +68,7 @@ async def _move_paid(cid, amount):
             if c["status"] not in OPEN:
                 raise HTTPException(422, "This bill is already settled")
             if amount > c["amount"] - was + 0.001:
-                raise HTTPException(422, f"Amount exceeds the balance of {rupees(c['amount'] - was)}")
+                raise HTTPException(422, f"That is more than the {rupees(c['amount'] - was)} still to pay")
         paid = max(0.0, r2(was + amount))
         status = "waived" if c["status"] == "waived" else "paid" if paid >= c["amount"] - 0.001 else "partly_paid" if paid else "due"
         r = await db.lease_charges.update_one({"id": cid, "paid": c.get("paid"), "status": c["status"]}, {"$set": {
@@ -130,8 +128,8 @@ async def undo_bill_payment(p, reason, user):
 async def notice_or_404(nid, user):
     n = await db.payment_notices.find_one({"id": nid}, {"_id": 0})
     if not n:
-        raise HTTPException(404, "Notice not found")
+        raise HTTPException(404, "This message from the tenant is no longer there")
     await lease_or_404(n["lease_id"], user, {"_id": 0, "id": 1})
     if n["status"] != "pending":
-        raise HTTPException(409, "This notice was already handled")
+        raise HTTPException(409, "This was dealt with already")
     return n

@@ -21,7 +21,7 @@ async def record_for(entity_type, entity_id, user):
     """The record an agreement is about, if this member of staff may open it."""
     coll = ENTITY.get(entity_type)
     if not coll:
-        raise HTTPException(422, "Unknown record type")
+        raise HTTPException(422, "Choose a record")
     rec = await db[coll].find_one({"id": entity_id, **reach(user, MODULE[entity_type])}, {"_id": 0}) if can(user, MODULE[entity_type], "r") else None
     if not rec:
         raise HTTPException(404, "Record not found")

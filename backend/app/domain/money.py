@@ -21,12 +21,12 @@ def calc_invoice(lines, gst_rate=0, gst_enabled=False):
         qty = float(ln.get("qty") or 1)
         rate = float(ln.get("rate") or 0)
         if qty <= 0 or rate < 0:
-            raise ValueError("Invoice lines need a positive quantity and non-negative rate")
+            raise ValueError("Each line needs a quantity above zero, and a rate that is not below zero")
         amt = r2(qty * rate)
         sub += amt
         out.append({"description": str(ln.get("description", ""))[:300], "qty": qty, "rate": rate, "amount": amt})
     if not out:
-        raise ValueError("At least one invoice line is required")
+        raise ValueError("Add at least one line to the invoice")
     sub = r2(sub)
     rate = float(gst_rate or 0) if gst_enabled else 0.0
     tax = r2(sub * rate / 100)

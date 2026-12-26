@@ -20,7 +20,7 @@ from app.domain.returns import fy_start, holding_values, xirr
 from app.services import investors as S
 from app.services.customers import link_customer
 from app.services.ledger import post_ledger
-from app.services.logins import UserIn, create_account, may_manage_login
+from app.services.logins import UserIn, create_account, logins_for, may_manage_login
 from app.services.places import head_office_id
 
 router = APIRouter()
@@ -101,8 +101,7 @@ async def get_investor(iid: str, user=Depends(require("investors", "r"))):
     holdings, totals, own = await S.portfolio(iid)
     i.update({"holdings": holdings, "totals": totals, "series": S.value_series(iid, own),
               "distributions": await db.distributions.find({"investor_id": iid, **S.LIVE}, {"_id": 0}).sort("date", -1).to_list(2000),
-              "portal_users": await db.users.find({"investor_id": iid, "role": "investor"},
-                                                  {"_id": 0, "id": 1, "email": 1, "active": 1, "invited": 1, "last_login": 1}).to_list(5),
+              "portal_users": await logins_for("investor", investor_id=iid),
               "can_manage_login": may_manage_login(user, "investor"), "can_verify_kyc": can(user, "investors", "a"),
               "rm": await db.users.find_one({"id": i.get("rm_id")}, {"_id": 0, "id": 1, "name": 1, "phone": 1}) if i.get("rm_id") else None})
     return i

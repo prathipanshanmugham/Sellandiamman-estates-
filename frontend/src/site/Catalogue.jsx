@@ -87,7 +87,7 @@ export default function Catalogue() {
         {f.city && <Link to={placeUrl(f.city, f.locality)} className="tap text-sm text-slate-600 underline" data-testid="place-guide-link">About {f.locality || f.city}</Link>}</div>
       <div className="mt-5"><Chips value={f.transaction} onChange={(v) => set({ transaction: v, min_price: "", max_price: "" })} items={[["", "Everything"], ...WAYS.map((w) => [w.value, w.label])]} testid="filter-transaction" /></div>
       <div className="flex flex-wrap gap-2">
-        <SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Place or listing number" className="min-w-0 flex-1 basis-48 sm:max-w-72" testid="filter-q" />
+        <SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Place or listing number" className="min-w-0 flex-1 basis-36 sm:max-w-72" testid="filter-q" />
         <Pick value={f.category} onChange={(category) => set({ category })} all="Any kind" options={[...TYPES, ...(f.category && !TYPES.some((t) => t.value === f.category) ? [{ value: f.category, label: typeName(f.category) || "Chosen kinds" }] : [])]} className="hidden sm:block" name="Kind of property" />
         <Pick value={f.city} onChange={(city) => set({ city, locality: "" })} all="All towns" options={towns.map((t) => ({ value: t.name, label: t.listings ? `${t.name} (${t.listings})` : t.name }))} className="hidden sm:block" name="Town" />
         <Pick value={f.max_price} onChange={(max_price) => set({ max_price })} all="Any price" options={[...budget.map(([value, t]) => ({ value: String(value), label: `Up to ${t}` })), ...(odd ? [{ value: f.max_price, label: SAID.max_price(f.max_price) }] : [])]} className="hidden sm:block" name="Highest price" />

@@ -91,7 +91,7 @@ async def new_task(body: TaskIn, user=Depends(require("tasks", "w"))):
          "created_by": user["id"], "comments": [], "created_at": now_iso()}
     await db.tasks.insert_one(dict(t))
     if t["assigned_to"] != user["id"]:
-        await notify([t["assigned_to"]], f"Task assigned: {t['title']}", t.get("description") or "", f"/erp/tasks?open={t['id']}", dedupe=f"task:{t['id']}")
+        await notify([t["assigned_to"]], f"A task for you: {t['title']}", t.get("description") or "", f"/erp/tasks?open={t['id']}", dedupe=f"task:{t['id']}")
     return t
 
 
@@ -112,7 +112,7 @@ async def update_task(tid: str, body: TaskPatch, user=Depends(require("tasks", "
     await db.tasks.update_one({"id": tid}, op)
     link = f"/erp/tasks?open={tid}"
     if upd.get("assigned_to") and upd["assigned_to"] not in (t.get("assigned_to"), user["id"]):
-        await notify([upd["assigned_to"]], f"Task assigned: {upd.get('title') or t['title']}", "", link, dedupe=f"task:{tid}:{upd['assigned_to']}")
+        await notify([upd["assigned_to"]], f"A task for you: {upd.get('title') or t['title']}", "", link, dedupe=f"task:{tid}:{upd['assigned_to']}")
     others = {t.get("assigned_to"), t.get("created_by")} - {user["id"], None}
     if comment and others:
         await notify(others, f"{user['name']} on: {t['title']}", comment[:160], link)

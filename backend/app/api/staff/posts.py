@@ -46,7 +46,7 @@ class PostIn(PostPatch):
 async def _post(pid):
     p = await db.posts.find_one({"id": pid, "deleted": {"$ne": True}}, {"_id": 0})
     if not p:
-        raise HTTPException(404, "Post not found")
+        raise HTTPException(404, "Article not found")
     return p
 
 
@@ -101,7 +101,7 @@ async def update_post(pid: str, body: PostPatch, user=Depends(require("cms", "w"
         upd["tags"] = [t.strip()[:40] for t in (upd["tags"] or []) if t.strip()][:10]
     if status and (status != p["status"] or status == "scheduled"):
         if status != "draft" and not can(user, "cms", "p"):
-            raise HTTPException(403, "You are not authorised to publish")
+            raise HTTPException(403, "Your role may not publish")
         upd.update({"status": status, "publish_at": _publish_time(publish_at) if status == "scheduled" else None})
         if status == "published" and not p.get("published_at"):
             upd["published_at"] = now_iso()

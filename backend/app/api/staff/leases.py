@@ -140,7 +140,7 @@ async def list_leases(status: Optional[str] = None, q: Optional[str] = None, pro
 # ---------------- One lease ----------------
 def _check_dates(start, end):
     if end <= start:
-        raise HTTPException(422, "End date must be after start date")
+        raise HTTPException(422, "The end date must be after the start date")
     if date.fromisoformat(end).year - date.fromisoformat(start).year > 99:
         raise HTTPException(422, "Check the end date")
 
@@ -161,7 +161,7 @@ async def create_lease(body: LeaseIn, user=Depends(require("leases", "w"))):
         clash = await db.leases.find_one({"property_id": prop["id"], "status": "active", "start_date": {"$lte": body.end_date},
                                           "end_date": {"$gte": body.start_date}}, {"_id": 0, "code": 1})
         if clash:
-            raise HTTPException(409, f"Property already has an active lease {clash['code']} in this period")
+            raise HTTPException(409, f"This property already has a lease in that time ({clash['code']})")
         data = {**body.model_dump(), "tenant_phone": phone}
         data["manager_id"] = user["id"] if user["role"] == "property_manager" else body.manager_id or prop.get("assigned_manager") or user["id"]
         lease = {"id": new_id(), "code": await next_code("lease", "SE-LS-"), **data, "owner_id": prop.get("owner_id"),
@@ -262,18 +262,18 @@ async def deposit(lid: str, body: DepositIn, user=Depends(takes_money)):
     lease = await lease_or_404(lid, user)
     amount = r2(body.amount)
     delta = amount if body.direction == "in" else -amount
-    async with only_once(f"deposit:{body.idempotency_key}", "Already recorded"):
+    async with only_once(f"deposit:{body.idempotency_key}", "This was recorded already"):
         guard = {} if body.direction == "in" else {"deposit_held": {"$gte": amount - 0.001}}
         r = await db.leases.update_one({"id": lid, **guard}, {"$inc": {"deposit_held": delta}})
         if not r.modified_count:
-            raise HTTPException(422, "Refund exceeds deposit held")
+            raise HTTPException(422, "That is more than the deposit we hold")
         move = {"id": new_id(), "lease_id": lid, **body.model_dump(), "amount": amount, "kind": "received" if body.direction == "in" else "refunded",
                 "by": user["id"], "by_name": user["name"], "created_at": now_iso()}
         try:
             await db.deposit_movements.insert_one(dict(move))
         except DuplicateKeyError:
             await db.leases.update_one({"id": lid}, {"$inc": {"deposit_held": -delta}})
-            raise HTTPException(409, "Already recorded")
+            raise HTTPException(409, "This was recorded already")
         await post_ledger("deposits", body.direction, amount, "deposit", move["id"],
                           f"Deposit {'received' if body.direction == 'in' else 'refunded'} {lease['code']}: {body.reason}",
                           user, lease["tenant_name"], "tenant_deposit", lease.get("branch_id"))
@@ -325,7 +325,7 @@ async def terminate(lid: str, body: EndIn, user=Depends(require("leases", "w")))
     """Ends the lease on a date. Rent is charged up to that day; unpaid months stay to be collected."""
     lease = await lease_or_404(lid, user)
     if lease["status"] != "active":
-        raise HTTPException(422, "Lease is not active")
+        raise HTTPException(422, "This lease has ended")
     today = today_str()
     end = body.end_date or min(today, lease["end_date"])
     if end < lease["start_date"]:

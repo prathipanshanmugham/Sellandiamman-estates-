@@ -14,7 +14,7 @@ from app.core.ids import new_id, next_code
 from app.core.paging import Page, find_page, paging
 from app.core.text import contains, given, normalize_phone
 from app.services.customers import change_phone, link_customer
-from app.services.logins import UserIn, create_account, may_manage_login
+from app.services.logins import UserIn, create_account, logins_for, may_manage_login
 
 router = APIRouter()
 
@@ -96,7 +96,7 @@ async def get_owner(oid: str, user=Depends(require("owners", "r"))):
         db.owner_statements.find(mine, {"_id": 0, "lines": 0, "by_branch": 0}).sort("month", -1).to_list(60),
         db.leases.find({**mine, "status": "active", **reach(user, "leases")}, {"_id": 0, "id": 1, "code": 1, "tenant_name": 1, "property_title": 1, "rent": 1, "end_date": 1}).to_list(300)
         if can(user, "leases", "r") else asyncio.sleep(0, []),
-        db.users.find({**mine, "role": "owner"}, {"_id": 0, "id": 1, "email": 1, "active": 1, "invited": 1, "last_login": 1}).to_list(10))
+        logins_for("owner", **mine))
     o["portal_users"], o["can_manage_login"] = users, may_manage_login(user, "owner")
     return o
 

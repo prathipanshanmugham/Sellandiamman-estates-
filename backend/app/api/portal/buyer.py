@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.access import buyer_user
-from app.core.clock import ist_now_str, now_iso
+from app.core.clock import ist_now_str, now_iso, say_time
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.notify import notify, notify_roles
@@ -102,8 +102,8 @@ async def ask_visit(body: VisitIn, user=Depends(buyer_user)):
          "property_title": p["title"], "property_code": p["code"], "scheduled_at": when, "preferred_slot": body.slot, "status": "requested", "notes": body.note,
          "agent_id": lead.get("assigned_to") or p.get("assigned_agent"), "source": "portal", "branch_id": lead.get("branch_id") or p.get("branch_id"), "created_at": now_iso()}
     await db.site_visits.insert_one(dict(v))
-    await add_activity(lead["id"], "site_visit", f"Visit asked for in the customer portal: {p['code']} on {when.replace('T', ' ')}")
-    title, text, link = f"Visit request: {c['name']}", f"{p['title']} · {when.replace('T', ' ')}", f"/erp/leads/{lead['id']}"
+    await add_activity(lead["id"], "site_visit", f"Visit to {p['code']} asked for in the customer portal: {say_time(when)}")
+    title, text, link = f"Visit request: {c['name']}", f"{p['title']} · {say_time(when)}", f"/erp/leads/{lead['id']}"
     if v["agent_id"]:
         await notify([v["agent_id"]], title, text, link, dedupe=f"vreq:{v['id']}")
     else:

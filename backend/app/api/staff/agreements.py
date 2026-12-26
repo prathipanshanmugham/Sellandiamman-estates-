@@ -47,9 +47,9 @@ class AgreementIn(AgreementPatch):
 
 def _check(template, data, clauses):
     if template not in TEMPLATES:
-        raise HTTPException(422, "Unknown template")
+        raise HTTPException(422, "Choose a kind of agreement")
     if any(len(c) > 4000 for c in clauses or []):
-        raise HTTPException(422, "Too many or too long clauses")
+        raise HTTPException(422, "The extra clauses are too many or too long")
     for k, v in (data or {}).items():
         if isinstance(v, str) and len(v) > 2000:
             raise HTTPException(422, f"{k} is too long")
@@ -71,7 +71,7 @@ async def list_templates(user=Depends(require("agreements", "r"))):
 async def get_prefill(template: str, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
                       user=Depends(require("agreements", "w"))):
     if template not in TEMPLATES:
-        raise HTTPException(422, "Unknown template")
+        raise HTTPException(422, "Choose a kind of agreement")
     data, _ = await prefill(template, entity_type, entity_id, user)
     return {"data": data, "clauses": default_clauses(template, data, await get_settings())}
 
@@ -130,7 +130,7 @@ async def get_agreement(aid: str, user=Depends(require("agreements", "r"))):
 async def edit_agreement(aid: str, body: AgreementPatch, user=Depends(require("agreements", "w"))):
     a, upd = await _get(user, aid), body.model_dump(exclude_unset=True)
     if a["status"] != "draft":
-        raise HTTPException(422, "Final agreements cannot be edited. Make a copy to change it.")
+        raise HTTPException(422, "This agreement is final. Make a copy to change it.")
     for k in ("title", "data", "extra_clauses", "paper", "stamp_top_mm"):
         if k in upd and upd[k] is None:
             del upd[k]
@@ -140,7 +140,7 @@ async def edit_agreement(aid: str, body: AgreementPatch, user=Depends(require("a
     upd.update({"version": a["version"] + 1, "updated_at": now_iso(), "stamp_estimate": stamp, "party_names": " ".join(names)})
     r = await db.agreements.update_one({"id": aid, "status": "draft"}, {"$set": upd})
     if not r.matched_count:
-        raise HTTPException(409, "This agreement was finalised meanwhile")
+        raise HTTPException(409, "This agreement was made final in the meantime")
     return {**a, **upd}
 
 
@@ -178,9 +178,9 @@ async def finalise(aid: str, body: FinaliseIn, user=Depends(require("agreements"
     """Freezes the text, files the PDF with the records it belongs to, and shares it with the customers chosen."""
     a = await _get(user, aid)
     if a["status"] != "draft":
-        raise HTTPException(409, "Already final")
+        raise HTTPException(409, "This agreement is final already")
     share = body.share_with if body.share_with is not None else [who for _, _, who in await places_for(a)] if body.share else []
-    async with only_once(f"finalise:{aid}", "Already final"):
+    async with only_once(f"finalise:{aid}", "This agreement is final already"):
         blocks = await render_agreement(a)
         data, _ = await agreement_file(a, "pdf")
         d = await file_copies(a, await store_pdf(a, data), "agreement", user, share)
@@ -195,7 +195,7 @@ async def upload_signed(aid: str, file: UploadFile = File(...), share: Optional[
     """The signed copy takes the place of the unsigned one everywhere it is filed."""
     a = await _get(user, aid)
     if a["status"] == "draft":
-        raise HTTPException(422, "Finalise the agreement before uploading the signed copy")
+        raise HTTPException(422, "Make the agreement final before you add the signed copy")
     everyone = [who for _, _, who in await places_for(a)]
     d = await file_copies(a, await save_upload(file, DOC_TYPES, 20 * 1024 * 1024), "signed_agreement", user, None if share is None else everyone if share else [])
     await db.agreements.update_one({"id": aid}, {"$set": {"status": "signed", "signed_at": now_iso(), "signed_document_id": d["id"]}})

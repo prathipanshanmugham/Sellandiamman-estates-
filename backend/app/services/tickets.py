@@ -103,13 +103,13 @@ async def work_order_done(wo, user):
         return
     await db.tickets.update_one({"id": t["id"]}, {
         "$set": {"status": "resolved", "resolved_at": now_iso(), "updated_at": now_iso(), "unread_customer": True, "last_message_at": now_iso()},
-        "$push": {"messages": message(user, "The work is complete. If anything is still not right, reopen this request.", "staff")}})
-    await tell_customer(t, f"Your request {t['code']} is resolved", t["title"])
+        "$push": {"messages": message(user, "The work is done. If anything is still not right, tell us here.", "staff")}})
+    await tell_customer(t, f"Your request {t['code']} is done", t["title"])
 
 
 async def work_order_cancelled(wo, user, why=None):
     """The job was called off: the request needs a new plan, and a new job can be made for it."""
-    text = f"Work order {wo['code']} cancelled" + (f": {why}" if why else "")
+    text = f"Repair job {wo['code']} was cancelled" + (f": {why}" if why else "")
     await db.tickets.update_one({"id": wo["ticket_id"], "work_order_id": wo["id"]}, {
         "$set": {"work_order_id": None, "updated_at": now_iso()}, "$push": {"messages": message(user, text, "staff", internal=True, kind="event")}})
 

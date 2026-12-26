@@ -27,7 +27,7 @@ async def reverse_entry(entry, reason, user):
     r = await db.ledger_entries.update_one({"id": entry["id"], "reversed": False, "reversal_of": None},
                                            {"$set": {"reversed": True}})
     if not r.modified_count:
-        raise HTTPException(409, "Entry is already reversed or is itself a reversal")
+        raise HTTPException(409, "This entry was already taken back, or takes another one back")
     rev = await post_ledger(entry["ledger"], "out" if entry["direction"] == "in" else "in", entry["amount"],
                             entry["ref_type"], entry["ref_id"], f"Reversal of {entry['code']}: {reason}", user,
                             entry.get("party"), entry.get("account"), entry.get("branch_id"), entry["id"])

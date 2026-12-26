@@ -1,6 +1,6 @@
 // Customer sign-ins, wherever they are managed: on a customer, an owner, an investor or a lease.
 import { useState } from "react";
-import { patch, post } from "../../shared/api";
+import { del, patch, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { FormDialog } from "../../shared/form";
 import { fmtDate } from "../../shared/format";
@@ -24,19 +24,20 @@ export function LoginsPanel({ logins = [], canManage, kinds, email, name, create
   const tell = useLoginNotice();
   const { confirm } = useDialog();
   const possible = (kinds || []).filter((k) => k.ok);
-  const may = canManage && (kinds ? possible.length > 0 : !logins.length);
+  const may = canManage && (kinds ? possible.length > 0 : !logins.some((u) => u.active || u.invited));
   const newLink = (u) => act(async () => tell(await post(`/customers/${customerId}/logins/${u.id}/link`), "New link"));
   const flip = async (u) => {
     if (u.active && !await confirm({ title: "Switch this login off?", body: `${u.email} will be signed out at once and can no longer sign in.`, okLabel: "Switch off", tone: "danger" })) return;
     act(async () => { await patch(`/customers/${customerId}/logins/${u.id}`, { active: !u.active }); onChange(); }, u.active ? "Switched off" : "Switched on");
   };
+  const cancel = async (u) => { if (await confirm({ title: "Take the invitation back?", body: `The link sent to ${u.email} stops working. Then you can create the login again with the right address.`, okLabel: "Take it back", tone: "danger" })) act(async () => { await del(`/customers/${customerId}/logins/${u.id}`); onChange(); }, "Taken back"); };
   return (
     <Section title="Portal login" note={note} testid="customer-logins" actions={may && <button type="button" className="btn-line btn-sm" onClick={() => setOpen(true)} data-testid="customer-login-btn">Create a login</button>}>
       {logins.length ? <ul className="divide-y divide-slate-100">{logins.map((u) => (
         <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
           <div className="min-w-0 flex-1"><p className="break-all font-medium">{u.email}</p><p className="text-xs text-slate-500">{u.role ? `${PORTAL_NAME[u.role] || u.role} · ` : ""}{u.last_login ? `last signed in ${fmtDate(u.last_login)}` : "has not signed in yet"}</p></div>
           <Badge v={u.invited ? "invited" : u.active ? "active" : "off"} />
-          {customerId && canManage && (u.can_manage ?? true) && <span className="flex gap-1">{(u.active || u.invited) && <Do className="btn-line btn-sm" onClick={() => newLink(u)}>New link</Do>}{!u.invited && <Do className="btn-line btn-sm" onClick={() => flip(u)}>{u.active ? "Switch off" : "Switch on"}</Do>}</span>}
+          {customerId && canManage && (u.can_manage ?? true) && <span className="flex gap-1">{(u.active || u.invited) && <Do className="btn-line btn-sm" onClick={() => newLink(u)}>New link</Do>}<Do className="btn-line btn-sm" onClick={() => (u.invited ? cancel(u) : flip(u))}>{u.invited ? "Take back" : u.active ? "Switch off" : "Switch on"}</Do></span>}
         </li>))}</ul> : <p className="text-sm text-slate-500">{canManage ? "No login yet." : "No login that you can see."}</p>}
       <FormDialog open={open} onClose={() => setOpen(false)} title={`Login for ${name}`} submitLabel="Create the login" initial={{ type: possible.length === 1 ? possible[0].type : "", email: email || "" }}
         fields={[kinds && { name: "type", label: "Kind of login", type: "select", required: true, options: kinds.map((k) => ({ value: k.type, label: `${PORTAL_NAME[k.type]}${k.ok ? "" : ` (${k.why})`}`, disabled: !k.ok })), hint: (v) => (v.type ? `They will see ${SEES[v.type]}.` : ""), full: true }, { name: "email", label: "Their email address", type: "email", required: true, full: true }].filter(Boolean)}

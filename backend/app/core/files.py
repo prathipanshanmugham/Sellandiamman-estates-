@@ -28,11 +28,11 @@ async def save_upload(file: UploadFile, allowed=DOC_TYPES, max_bytes=10 * 1024 *
     data = await file.read()
     ctype = file.content_type or ""
     if ctype not in allowed:
-        raise HTTPException(422, f"File type not allowed: {ctype or 'unknown'}")
+        raise HTTPException(422, f"This kind of file cannot be added ({ctype or 'unknown'}). Use a PDF or a photo (JPG, PNG).")
     if len(data) > max_bytes:
-        raise HTTPException(422, f"File too large (max {max_bytes // (1024 * 1024)} MB)")
+        raise HTTPException(422, f"This file is too big. The limit is {max_bytes // (1024 * 1024)} MB.")
     if not data or not any(data.startswith(m) for m in MAGIC[ctype]):
-        raise HTTPException(422, "File content does not match its type")
+        raise HTTPException(422, "This file is not what its name says. Save it again as a PDF or a photo.")
     if ctype in IMAGE_TYPES:
         data = await clean_photo(data, ctype)
     stored = new_id()

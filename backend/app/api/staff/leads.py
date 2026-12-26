@@ -177,7 +177,7 @@ async def import_leads(file: UploadFile = File(...), user=Depends(require("leads
         row = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
         try:
             if not row.get("name") or not row.get("phone"):
-                raise ValueError("name and phone are required")
+                raise ValueError("Name and phone are needed")
             interest, kind = (row.get("interest") or "buy").lower(), (row.get("type") or row.get("customer_type") or "").lower()
             if interest not in INTERESTS:
                 raise ValueError(f"unknown interest '{interest}'. Use {', '.join(INTERESTS)}")
@@ -228,7 +228,7 @@ async def patch_lead(lid: str, body: LeadPatch, user=Depends(require("leads", "w
             del upd[k]
     if "assigned_to" in upd and upd["assigned_to"] != lead.get("assigned_to"):
         if is_scoped(user, "leads"):
-            raise HTTPException(403, "Only managers can reassign leads")
+            raise HTTPException(403, "Only a manager can give an enquiry to someone else")
         await check_assignee(upd["assigned_to"], "leads", "enquiries")
     if upd.get("branch_id"):
         check_branch(user, upd["branch_id"])
@@ -236,11 +236,11 @@ async def patch_lead(lid: str, body: LeadPatch, user=Depends(require("leads", "w
         upd["phone"] = normalize_phone(upd["phone"])
     if stage and stage != lead["stage"]:
         if stage not in LEAD_STAGES:
-            raise HTTPException(422, "Invalid stage")
+            raise HTTPException(422, "Choose a stage")
         if stage == "lost" and not (reason or "").strip():
-            raise HTTPException(422, "A lost reason is required")
+            raise HTTPException(422, "Write why it was lost")
         if stage == "won" and not await db.deals.find_one({"lead_id": lid, "stage": "won"}, {"_id": 0, "id": 1}):
-            raise HTTPException(422, "Close a deal for this lead to mark it won")
+            raise HTTPException(422, "An enquiry is won when its deal is closed")
     if "marketing_consent" in upd:
         upd["consent"] = {"marketing": bool(upd.pop("marketing_consent")), "recorded_at": now_iso()}
     if upd:
@@ -251,7 +251,7 @@ async def patch_lead(lid: str, body: LeadPatch, user=Depends(require("leads", "w
     if upd.get("assigned_to") and upd["assigned_to"] != lead.get("assigned_to"):
         await add_activity(lid, "assigned", f"Given to {(await names_of([upd['assigned_to']])).get(upd['assigned_to'])}", user)
         await db.site_visits.update_many({"lead_id": lid, "status": {"$in": ["requested", "scheduled"]}}, {"$set": {"agent_id": upd["assigned_to"]}})
-        await notify([upd["assigned_to"]], f"Lead assigned to you: {lead['name']}", lead.get("requirements") or "", f"/erp/leads/{lid}",
+        await notify([upd["assigned_to"]], f"An enquiry for you: {lead['name']}", lead.get("requirements") or "", f"/erp/leads/{lid}",
                      dedupe=f"assign:{lid}:{upd['assigned_to']}")
     await audit(user, "lead_updated", "leads", lid, {k: v for k, v in upd.items() if k != "updated_at"})
     return (await _named([{**lead, **upd}]))[0]
@@ -300,9 +300,9 @@ class ShareIn(BaseModel):
 async def share_listings(lid: str, body: ShareIn, user=Depends(require("leads", "w"))):
     """Records which listings were sent to the customer (the message itself is sent from the user's WhatsApp)."""
     lead = await get_scoped("leads", "leads", user, lid)
-    props = await db.properties.find({"id": {"$in": body.property_ids}, **branch_filter(user)}, {"_id": 0, "id": 1, "code": 1, "listing_id": 1}).to_list(20)
+    props = await db.properties.find({"id": {"$in": body.property_ids}, **branch_filter(user)}, {"_id": 0, "id": 1, "code": 1, "listing_id": 1, "title": 1}).to_list(20)
     for p in props:
-        await add_activity(lid, "shared_listing", f"Shared listing {p.get('listing_id') or p['code']}", user, {"property_id": p["id"]})
+        await add_activity(lid, "shared_listing", f"Sent them {p.get('listing_id') or p['code']}, {p['title']}", user, {"property_id": p["id"]})
     if props and lead["stage"] in ("new", "contacted", "qualified", "requirements"):
         await set_stage(lead, "matched", user)
     return {"shared": len(props)}

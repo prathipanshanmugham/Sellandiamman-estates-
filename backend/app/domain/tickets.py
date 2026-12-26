@@ -45,6 +45,10 @@ FLOW = {"open": ["acknowledged", "in_progress", "on_hold", "resolved", "cancelle
 SLA = {"urgent": (4, 24), "high": (24, 72), "medium": (48, 168), "low": (72, 336)}
 PORTAL_HOME = {"tenant": "/tenant/requests", "owner": "/owner/requests", "buyer": "/buyer/requests", "investor": "/investor/requests"}
 ACTIVE = ["open", "acknowledged", "in_progress", "on_hold"]
+# The same words as on the screens, for the conversation and for messages.
+STATUS_WORDS = {"open": "received", "acknowledged": "seen by our team", "in_progress": "being worked on", "on_hold": "on hold", "resolved": "done",
+                "closed": "closed", "cancelled": "cancelled"}
+SOON = {"low": "it can wait", "medium": "normal", "high": "soon", "urgent": "urgent"}
 KEEP_RESOLVED_DAYS = 7  # a resolved request closes by itself after this, unless the customer reopens it
 
 

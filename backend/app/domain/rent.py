@@ -154,9 +154,9 @@ def compute_amount(body):
     """Meter bills: units × rate + fixed charges. Otherwise the amount entered."""
     if body.get("reading_curr") is not None:
         if body.get("reading_prev") is None or body.get("rate") is None:
-            raise HTTPException(422, "Enter the previous reading and the rate per unit")
+            raise HTTPException(422, "Enter the reading before and the rate for a unit")
         if body["reading_curr"] < body["reading_prev"]:
-            raise HTTPException(422, "The current reading cannot be lower than the previous one")
+            raise HTTPException(422, "The reading now cannot be lower than the one before")
         units = r2(body["reading_curr"] - body["reading_prev"])
         amount = r2(units * body["rate"] + float(body.get("fixed") or 0))
         if amount <= 0:

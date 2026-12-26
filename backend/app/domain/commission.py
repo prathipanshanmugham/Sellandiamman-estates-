@@ -13,10 +13,10 @@ def calc_commission(base_value, rule, splits=None):
     if t not in COMMISSION_TYPES:
         raise ValueError("Commission type must be percent, fixed or months_rent")
     if v < 0 or base < 0:
-        raise ValueError("Commission values cannot be negative")
+        raise ValueError("The commission cannot be below zero")
     if t == "percent":
         if v > 100:
-            raise ValueError("Percentage cannot exceed 100")
+            raise ValueError("The percentage cannot be above 100")
         gross = base * v / 100
     elif t == "fixed":
         gross = v
@@ -27,12 +27,12 @@ def calc_commission(base_value, rule, splits=None):
     for s in splits or []:
         pct = float(s.get("percent") or 0)
         if pct < 0 or pct > 100:
-            raise ValueError("Split percentage must be between 0 and 100")
+            raise ValueError("Each share is between 0 and 100 percent")
         amt = r2(gross * pct / 100)
         rows.append({"party": str(s.get("party", ""))[:120], "kind": s.get("kind", "co_broker"), "percent": pct, "amount": amt})
         total += amt
     if r2(total) > gross:
-        raise ValueError("Commission splits exceed the gross commission")
+        raise ValueError("The shares add up to more than the commission")
     return {"gross": gross, "splits": rows, "splits_total": r2(total), "company_net": r2(gross - total)}
 
 

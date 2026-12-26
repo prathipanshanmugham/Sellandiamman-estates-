@@ -412,7 +412,7 @@ async def seed_demo():
         if st not in ("new",):
             acts += [("call", "Spoke to the customer; shared requirement summary on WhatsApp.", 1)]
         if st in ("qualified", "requirements", "matched", "site_visit", "negotiation", "won"):
-            acts += [("whatsapp", "Sent 3 matching listings.", 2), ("stage_change", f"Stage: contacted → {st}", 3)]
+            acts += [("whatsapp", "Sent 3 matching listings.", 2), ("stage_change", f"Moved from contacted to {st.replace('_', ' ')}", 3)]
         for k, (kind, note, d) in enumerate(acts):
             await db.lead_activities.insert_one({"id": new_id(), "lead_id": lid, "kind": kind, "notes": note,
                                                  "user_id": None if kind == "created" else lag["id"],
@@ -882,7 +882,7 @@ async def round5_demo(t, pw, users, owners, props, ls1, ls2, L, pm, v2, key):
         await db.users.update_one({"email": buyer["email"]}, {"$setOnInsert": buyer}, upsert=True)
         buyer = await db.users.find_one({"email": buyer["email"]}, {"_id": 0, "password_hash": 0})
         for i, p in enumerate((props[7], props[0], props[3])):
-            await db.lead_activities.insert_one({"id": new_id(), "lead_id": L[3]["id"], "kind": "shared_listing", "notes": f"Shared listing {p.get('listing_id') or p['code']}",
+            await db.lead_activities.insert_one({"id": new_id(), "lead_id": L[3]["id"], "kind": "shared_listing", "notes": f"Sent them {p.get('listing_id') or p['code']}, {p['title']}",
                                                  "property_id": p["id"], "user_id": users["sales_agent"]["id"], "user_name": users["sales_agent"]["name"],
                                                  "created_at": _iso(t - timedelta(days=12 - i), 11)})
     owner_user = await db.users.find_one({"email": f"owner@{DEMO_DOMAIN}"}, {"_id": 0, "password_hash": 0})

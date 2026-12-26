@@ -95,7 +95,7 @@ async def receive_payment(inv, data, user):
 
     def fits(i):
         if i["status"] not in OPEN or i["paid"] + i["credited"] + amount > i["total"] + 0.001:
-            raise HTTPException(422, "Payment exceeds the outstanding amount or invoice is not payable")
+            raise HTTPException(422, "That is more than is still to pay on this invoice")
     async with only_once(f"payment:{data['idempotency_key']}", "This payment was already recorded"):
         fresh = await _move(inv["id"], fits, paid=amount)
         pay = {"id": new_id(), "receipt_no": await next_code("receipt", "RCPT-", 5), "invoice_id": inv["id"], "invoice_number": inv["number"],
@@ -127,7 +127,7 @@ async def apply_credit_note(inv, payload, user):
         if refund and amount > i["paid"] + 0.001:
             raise HTTPException(422, "Refund exceeds amount paid")
         if not refund and i["paid"] + i["credited"] + amount > i["total"] + 0.001:
-            raise HTTPException(422, "Credit exceeds the invoice's outstanding amount")
+            raise HTTPException(422, "That is more than is still to pay on this invoice")
     await _move(inv["id"], fits, paid=-amount if refund else 0.0, credited=amount)
     cn = {"id": new_id(), "number": await next_code("credit", "CN-", 5), "invoice_id": inv["id"], "invoice_number": inv["number"], **payload,
           "amount": amount, "by": user["id"], "by_name": user["name"], "created_at": now_iso()}

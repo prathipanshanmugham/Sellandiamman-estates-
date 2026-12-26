@@ -85,7 +85,7 @@ function Form({ p, owner }) {
           {fields ? <Fields fields={fields} values={v} set={set} /> : <PlacePicker value={v} onChange={(x) => f.setValues((s) => ({ ...s, ...x }))} towns={towns} testid="prop-location" />}
           {title === "Size and rooms" && <div className="mt-4"><Amenities value={v.amenities} onChange={(x) => set("amenities", x)} /></div>}
         </Section>))}
-      <div className="sticky bottom-[58px] z-20 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0">
+      <div className="sticky bottom-[calc(50px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0">
         <FormError error={f.error} />
         <div className="mt-2 grid grid-cols-2 gap-2 first:mt-0 sm:flex"><button className="btn-dark sm:order-2" disabled={f.busy} data-testid="property-save">{f.busy ? "Saving…" : p ? "Save" : "Add the property"}</button><button type="button" className="btn-line sm:order-1" onClick={() => nav(-1)}>Cancel</button></div>
       </div>

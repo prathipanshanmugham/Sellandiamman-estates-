@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.access import branch_filter, get_scoped, is_scoped, require
-from app.core.clock import ist_now_str, now_iso
+from app.core.clock import ist_now_str, now_iso, say_time
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.notify import notify
@@ -46,9 +46,9 @@ async def schedule_visit(lid: str, body: VisitIn, user=Depends(require("leads", 
     await db.leads.update_one({"id": lid}, {"$addToSet": {"property_ids": prop["id"]}})
     if LEAD_STAGES.index(lead["stage"]) < LEAD_STAGES.index("site_visit"):
         await set_stage(lead, "site_visit", user)
-    await add_activity(lid, "site_visit", f"Site visit scheduled at {prop['code']} for {body.scheduled_at.replace('T', ' ')}", user)
+    await add_activity(lid, "site_visit", f"Visit to {prop['code']} planned for {say_time(body.scheduled_at)}", user)
     if v["agent_id"] != user["id"]:
-        await notify([v["agent_id"]], f"Site visit: {lead['name']}", f"{prop['title']} at {body.scheduled_at.replace('T', ' ')}",
+        await notify([v["agent_id"]], f"A visit for you: {lead['name']}", f"{prop['title']}, {say_time(body.scheduled_at)}",
                      f"/erp/leads/{lid}", dedupe=f"visit:{v['id']}")
     return v
 
@@ -81,11 +81,11 @@ async def update_visit(vid: str, body: VisitPatch, user=Depends(require("leads",
             raise HTTPException(422, "Choose a date and time for the visit")
         upd.update({"scheduled_at": when, "agent_id": v.get("agent_id") or lead.get("assigned_to") or user["id"], "reminded": False})
         if upd["agent_id"] != user["id"]:
-            await notify([upd["agent_id"]], f"Site visit confirmed: {v['lead_name']}", f"{v['property_title']} at {when.replace('T', ' ')}",
+            await notify([upd["agent_id"]], f"A visit for you: {v['lead_name']}", f"{v['property_title']}, {say_time(when)}",
                          f"/erp/leads/{v['lead_id']}", dedupe=f"visit:{vid}:{when}")
         if LEAD_STAGES.index(lead["stage"]) < LEAD_STAGES.index("site_visit"):
             await set_stage(lead, "site_visit", user)
     await db.site_visits.update_one({"id": vid}, {"$set": upd})
-    note = f"Visit {body.status.replace('_', ' ')}" + (f" for {upd['scheduled_at'].replace('T', ' ')}" if body.status == "scheduled" else "")
+    note = f"Visit {body.status.replace('_', ' ')}" + (f" for {say_time(upd['scheduled_at'])}" if body.status == "scheduled" else "")
     await add_activity(v["lead_id"], "site_visit", f"{note}: {body.feedback or ''}".strip(": "), user)
     return {**v, **upd}

@@ -56,7 +56,7 @@ class UserIn(BaseModel):
 async def check_branches(ids):
     ids = [i for i in (ids or []) if i]
     if ids and await db.branches.count_documents({"id": {"$in": ids}}) != len(set(ids)):
-        raise HTTPException(422, "Unknown branch")
+        raise HTTPException(422, "Choose a branch from the list")
     return list(dict.fromkeys(ids))
 
 
@@ -78,9 +78,9 @@ async def check_manager(uid, reports_to):
 
 def check_grant(actor, role):
     if role not in ROLES:
-        raise HTTPException(422, "Unknown role")
+        raise HTTPException(422, "Choose a role")
     if role == "super_admin" and actor["role"] != "super_admin":
-        raise HTTPException(403, "Only a Super Administrator can grant this role")
+        raise HTTPException(403, "Only a super administrator can give this role")
 
 
 async def _portal_link(body):
@@ -170,7 +170,7 @@ async def use_link(token, password):
         {"$set": {"used": True}})
     user = t and await db.users.find_one({"id": t["user_id"]}, {"_id": 0, "id": 1, "email": 1, "role": 1, "active": 1})
     if not user or (t["purpose"] != "activation" and not user.get("active")):
-        raise HTTPException(400, "This link is invalid or has expired")
+        raise HTTPException(400, "This link was used already or is too old. Ask for a new one.")
     if t["purpose"] == "activation":  # also opens other logins this person was invited to on the same address
         await db.users.update_many({"email": user["email"], "$or": [{"id": user["id"]}, {"invited": True}]},
                                    {"$set": {"active": True, "invited": False}})
@@ -180,10 +180,12 @@ async def use_link(token, password):
 
 
 async def set_password(email, hashed, keep_sid=None):
-    """One password per email address; other devices are signed out."""
+    """One password per email address. Other devices are signed out, and links sent earlier stop working."""
     await db.users.update_many({"email": email}, {"$set": {"password_hash": hashed}})
-    for u in await db.users.find({"email": email}, {"_id": 0, "id": 1}).to_list(10):
-        await end_sessions(u["id"], keep_sid)
+    ids = [u["id"] for u in await db.users.find({"email": email}, {"_id": 0, "id": 1}).to_list(10)]
+    await db.password_reset_tokens.delete_many({"user_id": {"$in": ids}, "used": False})
+    for uid in ids:
+        await end_sessions(uid, keep_sid)
 
 
 async def end_sessions(uid, keep_sid=None):
@@ -202,7 +204,25 @@ async def set_active(user, active, actor):
     await audit(actor, "user_updated", "users", user["id"], {"active": active})
 
 
+async def cancel_invitation(user, actor):
+    """Takes back a login that was never used, for example one sent to a wrong address: its link stops working."""
+    if not (await db.users.delete_one({"id": user["id"], "invited": True})).deleted_count:
+        raise HTTPException(409, "This login was used already. Switch it off instead.")
+    await db.password_reset_tokens.delete_many({"user_id": user["id"]})
+    forget_account(user["id"])
+    await audit(actor, "invitation_cancelled", "users", user["id"], {"email": user["email"], "role": user["role"]})
+    return {"ok": True}
+
+
 # ---------------- Customer logins ----------------
+LOGIN_FIELDS = {"_id": 0, "id": 1, "email": 1, "role": 1, "active": 1, "invited": 1, "last_login": 1, "created_at": 1}
+
+
+async def logins_for(kind, **record):
+    """The logins of one kind that open this record, as the staff pages show them."""
+    return await db.users.find({"role": kind, **record}, LOGIN_FIELDS).to_list(20)
+
+
 def may_manage_login(user, kind):
     return can(user, "users", "w") or any(can(user, m, "w") for m in MAY_MANAGE.get(kind, ()))
 
@@ -213,8 +233,7 @@ async def customer_logins(c):
         q.append({"owner_id": c["owner"]["id"]})
     if c.get("investor"):
         q.append({"investor_id": c["investor"]["id"]})
-    return await db.users.find({"$or": q, "role": {"$in": list(LOGIN_LABEL)}},
-                               {"_id": 0, "id": 1, "email": 1, "role": 1, "active": 1, "invited": 1, "last_login": 1, "created_at": 1}).to_list(20)
+    return await db.users.find({"$or": q, "role": {"$in": list(LOGIN_LABEL)}}, LOGIN_FIELDS).to_list(20)
 
 
 async def login_types(c, user=None):

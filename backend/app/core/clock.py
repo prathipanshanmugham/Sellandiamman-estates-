@@ -50,6 +50,12 @@ def say_days(first, last):
     return f"{cut} to {say_day(b)}"
 
 
+def say_time(moment):
+    """2027-01-05T16:00 (India time) -> 5 Jan 2027, 4:00 pm."""
+    d = datetime.fromisoformat(str(moment)[:16])
+    return f"{say_day(moment)}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'}"
+
+
 def day_start(day):
     """The UTC moment at which a day starts in India, in the stored form."""
     return datetime.combine(date.fromisoformat(day), datetime.min.time(), IST).astimezone(timezone.utc).isoformat()

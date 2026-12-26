@@ -22,7 +22,7 @@ function Steps({ d, w, onMove }) {
   return (
     <ol className="grid grid-cols-4 gap-1" data-testid="deal-steps">{STEPS.map(([k, text], i) => {
       const can = w && OPEN.includes(d.stage) && k !== "won" && k !== d.stage;
-      const body = <><span className={`block h-1.5 rounded-full ${at >= i ? "bg-slate-900" : "bg-slate-200"}`} /><span className={`mt-1.5 block text-xs ${k === d.stage ? "font-semibold text-slate-900" : "text-slate-500"}`}>{text}</span></>;
+      const body = <><span className={`block h-1.5 rounded-full ${at >= i ? "bg-slate-900" : "bg-slate-200"}`} /><span className={`mt-1.5 block text-[10.5px] min-[360px]:text-xs ${k === d.stage ? "font-semibold text-slate-900" : "text-slate-500"}`}>{text}</span></>;
       return <li key={k}>{can ? <button type="button" className="w-full text-left hover:opacity-70" title={`Move to ${text}`} onClick={() => onMove(k)}>{body}</button> : body}</li>;
     })}</ol>
   );

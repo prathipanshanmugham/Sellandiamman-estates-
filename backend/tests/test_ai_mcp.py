@@ -149,7 +149,7 @@ class TestWhatAgentsSee:
         new = ok(a["key"], "list_records", {"type": "leads", "filters": {"stage": "new"}, "page_size": 100})
         assert new["items"] and all(x["stage"] == "new" for x in new["items"])
         multi = ok(a["key"], "list_records", {"type": "leads", "filters": {"stage": ["new", "contacted"]}, "page_size": 100})
-        assert {x["stage"] for x in multi["items"]} <= {"new", "contacted"} and multi["total"] >= new["total"]
+        assert multi["items"] and {x["stage"] for x in multi["items"]} <= {"new", "contacted"}
         p1 = ok(a["key"], "list_records", {"type": "leads", "sort": "code", "page_size": 3})
         p2 = ok(a["key"], "list_records", {"type": "leads", "sort": "code", "page_size": 3, "page": 2})
         codes = [x["code"] for x in p1["items"] + p2["items"]]

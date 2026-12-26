@@ -41,7 +41,7 @@ async def campaigns(user=Depends(require("cms", "r"))):
 @router.post("/campaigns")
 async def new_campaign(body: CampaignIn, user=Depends(require("cms", "w"))):
     if await db.campaigns.find_one({"code": body.code}):
-        raise HTTPException(409, "Campaign code already exists")
+        raise HTTPException(409, "Another campaign has this code")
     c = {"id": new_id(), **body.model_dump(), "created_by": user["id"], "created_at": now_iso()}
     await db.campaigns.insert_one(dict(c))
     await audit(user, "campaign_created", "cms", c["id"], {"code": body.code})

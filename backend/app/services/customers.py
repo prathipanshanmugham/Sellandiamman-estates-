@@ -11,6 +11,8 @@ from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.ids import new_id, next_code
 from app.core.text import contains, normalize_phone, same_text
+from app.domain.rent import period_text
+from app.domain.stays import PLATFORMS
 from app.services.places import head_office_id
 
 TYPES = ["buyer", "seller", "tenant", "landlord", "owner", "guest", "investor", "business"]
@@ -183,12 +185,12 @@ async def timeline(c, user, limit=300):
         rows("investors", "investments", {"investor_id": (investor or {}).get("id")}, ("date", "project_name", "amount"), 100),
         rows("maintenance", "tickets", mine, ("id", "code", "title", "status", "created_at"), 100))
     ev += [{"at": a["created_at"], "kind": a["kind"], "title": a.get("notes") or a["kind"], "by": a.get("user_name"), "link": f"/erp/leads/{a['lead_id']}"} for a in acts]
-    ev += [{"at": v.get("scheduled_at"), "kind": "site_visit", "title": f"Visit {v['status']} · {v.get('property_code')} {v.get('property_title')}",
+    ev += [{"at": v.get("scheduled_at"), "kind": "site_visit", "title": f"Visit {v['status'].replace('_', ' ')} · {v.get('property_code')} {v.get('property_title')}",
             "link": f"/erp/leads/{v['lead_id']}"} for v in visits]
     ev += [{"at": d.get("closed_at") or d["created_at"], "kind": "deal", "title": f"Deal {d['code']} · {d['stage']}", "link": f"/erp/deals/{d['id']}"} for d in deals]
     ev += [{"at": x["created_at"], "kind": "lease", "title": f"Lease {x['code']} · {x['property_title']}", "link": f"/erp/leases/{x['id']}"} for x in leases]
-    ev += [{"at": p["date"], "kind": "rent", "title": f"Rent {p['period']} paid · {p['receipt_no']}", "amount": p["amount"]} for p in rents]
-    ev += [{"at": b["check_in"], "kind": "stay", "title": f"Stay {b['code']} · {b['property_title']} ({b['nights']} nights, {b['platform']})",
+    ev += [{"at": p["date"], "kind": "rent", "title": f"Rent for {period_text(p['period'])} paid · {p['receipt_no']}", "amount": p["amount"]} for p in rents]
+    ev += [{"at": b["check_in"], "kind": "stay", "title": f"Stay {b['code']} · {b['property_title']} ({b['nights']} nights, {PLATFORMS.get(b['platform'], (b['platform'],))[0]})",
             "amount": b.get("gross"), "link": f"/erp/short-stay?booking={b['id']}"} for b in bookings]
     ev += [{"at": m["date"], "kind": "investment", "title": f"Invested in {m.get('project_name')}", "amount": m["amount"],
             "link": f"/erp/investors/{investor['id']}"} for m in puts]

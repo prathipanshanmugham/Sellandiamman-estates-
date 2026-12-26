@@ -103,24 +103,24 @@ async def current_user(request: Request):
     if not token and auth.startswith("Bearer "):
         token = auth[7:]
     if not token:
-        raise HTTPException(401, "Not authenticated")
+        raise HTTPException(401, "Please sign in")
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, "Session expired")
+        raise HTTPException(401, "Please sign in again")
     except jwt.InvalidTokenError:
-        raise HTTPException(401, "Invalid session")
+        raise HTTPException(401, "Please sign in again")
     if payload.get("typ") == "agent":
         from app.core.agents import agent_user
         return await agent_user(request, payload)
     if payload.get("typ"):  # tokens for files, the 2-step code or the vault are not sign-ins
-        raise HTTPException(401, "Invalid session")
+        raise HTTPException(401, "Please sign in again")
     sess = await _session(payload.get("sid"))
     if not sess or sess["expires_at"] < now() or sess["user_id"] != payload.get("sub"):
-        raise HTTPException(401, "Session expired or revoked")
+        raise HTTPException(401, "You were signed out. Please sign in again.")
     account = await _account(sess["user_id"])
     if not account:
-        raise HTTPException(401, "Account not active")
+        raise HTTPException(401, "This login is switched off")
     await _keep_alive(sess, account["role"])
     user = {**account, "sid": sess["sid"]}
     read_branch(request)

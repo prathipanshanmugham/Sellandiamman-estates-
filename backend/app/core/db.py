@@ -1,7 +1,8 @@
 """The MongoDB connection."""
 from app.core.config import DB_NAME, MONGO_URL
 
-if MONGO_URL.startswith("mongomock://"):
+IN_MEMORY = MONGO_URL.startswith("mongomock://")
+if IN_MEMORY:
     # In-memory database for automated tests and for building the preview (requirements-dev.txt). Never in production.
     from mongomock_motor import AsyncMongoMockClient
     client = AsyncMongoMockClient(tz_aware=True)

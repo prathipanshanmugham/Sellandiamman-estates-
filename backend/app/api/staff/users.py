@@ -10,7 +10,17 @@ from app.core.db import db
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PERMS, PORTAL_ROLES, ROLES
 from app.core.text import DATE, contains
-from app.services.logins import UserIn, check_branches, check_grant, check_manager, create_account, end_sessions, issue_link, set_active
+from app.services.logins import (
+    UserIn,
+    cancel_invitation,
+    check_branches,
+    check_grant,
+    check_manager,
+    create_account,
+    end_sessions,
+    issue_link,
+    set_active,
+)
 
 router = APIRouter()
 
@@ -59,9 +69,9 @@ async def create_user(body: UserIn, user=Depends(require("users", "w"))):
 async def _target(uid, user):
     t = await db.users.find_one({"id": uid}, {"_id": 0})
     if not t:
-        raise HTTPException(404, "User not found")
+        raise HTTPException(404, "Login not found")
     if t["role"] == "super_admin" and user["role"] != "super_admin":
-        raise HTTPException(403, "Cannot modify a Super Administrator")
+        raise HTTPException(403, "Only a super administrator can change this login")
     return t
 
 
@@ -73,13 +83,13 @@ async def update_user(uid: str, body: UserPatch, user=Depends(require("users", "
     if "role" in upd and upd["role"] != target["role"]:
         check_grant(user, upd["role"])
         if upd["role"] in PORTAL_ROLES or target["role"] in PORTAL_ROLES:
-            raise HTTPException(422, "Portal accounts and staff accounts cannot be converted into each other")
+            raise HTTPException(422, "A customer login cannot become a staff login, or the other way round")
     if "branch_ids" in upd:
         upd["branch_ids"] = await check_branches(upd["branch_ids"])
     if "reports_to" in upd:
         upd["reports_to"] = await check_manager(uid, upd["reports_to"])
     if uid == user["id"] and (upd.get("active") is False or upd.get("role", user["role"]) != user["role"]):
-        raise HTTPException(422, "You cannot deactivate or change the role of your own account")
+        raise HTTPException(422, "You cannot switch off your own login or change your own role")
     active = upd.pop("active", None)
     if upd:
         await db.users.update_one({"id": uid}, {"$set": upd})
@@ -91,6 +101,12 @@ async def update_user(uid: str, body: UserPatch, user=Depends(require("users", "
         await end_sessions(uid)
     forget_account(uid)
     return public_user({**target, **upd})
+
+
+@router.delete("/users/{uid}")
+async def cancel_user(uid: str, user=Depends(require("users", "w"))):
+    """Only for an invitation that was not used yet. A login that was used is switched off instead."""
+    return await cancel_invitation(await _target(uid, user), user)
 
 
 @router.post("/users/{uid}/revoke-sessions")
@@ -114,6 +130,8 @@ async def admin_mfa_reset(uid: str, user=Depends(require("users", "w"))):
 @router.post("/users/{uid}/reset-link")
 async def admin_reset_link(uid: str, user=Depends(require("users", "w"))):
     target = await _target(uid, user)
-    link, status = await issue_link(target, "reset" if target.get("active") else "activation")
+    if not target.get("active") and not target.get("invited"):
+        raise HTTPException(422, "This login is switched off. Switch it on first.")
+    link, status = await issue_link(target, "activation" if target.get("invited") else "reset")
     await audit(user, "reset_link_issued", "users", uid)
     return {"link": link, "email_status": status}

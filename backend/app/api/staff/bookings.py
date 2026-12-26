@@ -94,7 +94,7 @@ async def get_booking(bid: str, user=Depends(require("shortstay", "r"))):
 @router.post("/bookings")
 async def create_booking(body: S.BookingIn, user=Depends(require("shortstay", "w"))):
     if not body.guest_phone:
-        raise HTTPException(422, "Guest mobile is required")
+        raise HTTPException(422, "Enter the guest's mobile number")
     return await S.make_booking(body, user)
 
 
@@ -121,7 +121,7 @@ async def booking_issue(bid: str, body: NoteIn, user=Depends(require("shortstay"
 async def cancel_booking(bid: str, body: CancelBookingIn, user=Depends(require("shortstay", "w"))):
     b = await S.booking_or_404(bid, user)
     if body.refund_amount + body.kept_amount > b["gross"] + 0.001:
-        raise HTTPException(422, "Refund exceeds booking value")
+        raise HTTPException(422, "That is more than the booking was worth")
     needs = ((await get_settings_cached()).get("approvals") or {}).get("refunds", True)
     if body.refund_amount > 0 and needs and not can(user, "shortstay", "a"):
         return await ask_approval("booking_refund", "booking", bid, f"{b['code']}: cancel with refund {rupees(body.refund_amount)}",

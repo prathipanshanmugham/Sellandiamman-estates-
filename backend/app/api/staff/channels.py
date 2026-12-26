@@ -112,7 +112,7 @@ async def list_channels(property_id: Optional[str] = None, user=Depends(require(
 async def add_channel(body: ChannelIn, user=Depends(require("shortstay", "w"))):
     p = await _unit(user, body.property_id)
     if body.platform not in PLATFORMS:
-        raise HTTPException(422, "Unknown platform")
+        raise HTTPException(422, "Choose the platform")
     if await db.stay_channels.find_one({"property_id": p["id"], "platform": body.platform}):
         raise HTTPException(409, f"{platform_label(body.platform)} is already set up for this property")
     c = {"id": new_id(), **body.model_dump(), "ical_import_url": await safe_url(body.ical_import_url) if body.ical_import_url else None,

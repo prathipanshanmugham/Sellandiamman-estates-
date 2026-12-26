@@ -162,7 +162,7 @@ async def add_location(body: PlaceIn, user=Depends(staff_user)):
     if town and not can(user, "settings", "w"):
         raise HTTPException(403, "Only administrators can add a new town")
     if not town and not (can(user, "properties", "w") or can(user, "settings", "w")):
-        raise HTTPException(403, "You do not have permission for this action")
+        raise HTTPException(403, "Your role may not do this")
     if town:
         if await db.locations.find_one({"kind": "city", "name": same_text(body.name)}):
             raise HTTPException(409, f"{body.name} is already in the list")

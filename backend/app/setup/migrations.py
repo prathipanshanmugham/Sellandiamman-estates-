@@ -7,7 +7,7 @@ from pymongo import UpdateOne
 
 from app.core.clock import ist_day, now_iso
 from app.core.config import UPLOAD_DIR, logger
-from app.core.db import db
+from app.core.db import IN_MEMORY, db
 from app.core.ids import new_id
 from app.core.settings import clear_settings_cache
 from app.core.text import normalize_phone
@@ -32,15 +32,18 @@ class Changes:
         self.coll, self.waiting, self.n = db[coll], [], 0
 
     async def set(self, rid, fields):
-        self.waiting.append(UpdateOne({"id": rid}, {"$set": fields}))
+        self.waiting.append(({"id": rid}, {"$set": fields}))
         self.n += 1
         if len(self.waiting) >= 1000:
             await self.send()
 
     async def send(self):
-        if self.waiting:
-            await self.coll.bulk_write(self.waiting, ordered=False)
-            self.waiting = []
+        if IN_MEMORY:  # the stand-in database cannot take many at once
+            for which, change in self.waiting:
+                await self.coll.update_one(which, change)
+        elif self.waiting:
+            await self.coll.bulk_write([UpdateOne(*w) for w in self.waiting], ordered=False)
+        self.waiting = []
 
     async def __aenter__(self):
         return self
@@ -188,7 +191,8 @@ async def _properties():
 
 
 async def _people():
-    """Deals know their customer, requests know which portal they came from, tasks and documents know their branch."""
+    """Deals know their customer, requests know which portal they came from, tasks and documents know their branch,
+    and logins that were never used are marked as invited."""
     n = 0
     by_phone = {c["phone"]: c["id"] async for c in db.customers.find({"phone": {"$ne": None}, "merged_into": None}, {"_id": 0, "id": 1, "phone": 1})}
     of_lead = {x["id"]: x.get("customer_id") async for x in db.leads.find({}, {"_id": 0, "id": 1, "customer_id": 1})}
@@ -216,6 +220,7 @@ async def _people():
             for d in left:
                 await documents.set(d["id"], {"branch_id": branch.get(d["entity_id"])})
         n += documents.n
+    await db.users.update_many({"active": False, "password_hash": None, "invited": {"$exists": False}}, {"$set": {"invited": True}})  # their link is still open
     names = {i["id"]: i["name"] async for i in db.investors.find({}, {"_id": 0, "id": 1, "name": 1})}
     for iid, name in names.items():
         await db.distributions.update_many({"investor_id": iid, "investor_name": EMPTY}, {"$set": {"investor_name": name}})

@@ -102,7 +102,7 @@ async def list_invoices(status: Optional[str] = None, type: Optional[str] = None
 @router.post("/invoices")
 async def new_invoice(body: InvoiceIn, user=Depends(require("finance", "w"))):
     if body.type not in INV_TYPES:
-        raise HTTPException(422, "Invalid invoice type")
+        raise HTTPException(422, "Choose what the invoice is for")
     if body.branch_id:
         check_branch(user, body.branch_id)
     return await create_invoice_doc(body.model_dump(), user)
@@ -125,7 +125,7 @@ async def record_payment(iid: str, body: PaymentIn, user=Depends(require("financ
 async def credit_note(iid: str, body: CreditIn, user=Depends(require("finance", "w"))):
     inv = await invoice_or_404(iid, user)
     if body.refund and body.amount > inv["paid"] + 0.001:
-        raise HTTPException(422, "Refund exceeds amount paid")
+        raise HTTPException(422, "That is more than was paid")
     if can(user, "finance", "a"):
         return {"approval_required": False, "credit_note": await apply_credit_note(inv, body.model_dump(), user)}
     return await ask_approval("credit_note", "invoice", iid, f"{inv['number']}: {'refund' if body.refund else 'credit/write-off'} {rupees(body.amount)}",
@@ -261,7 +261,7 @@ async def new_expense(body: ExpenseIn, user=Depends(require("finance", "w"))):
             raise HTTPException(404, "Property not found")
         branch, owner_id = branch or prop.get("branch_id"), owner_id or prop.get("owner_id")
     if body.paid_from == "owner_funds" and not (owner_id and await db.owners.find_one({"id": owner_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1})):
-        raise HTTPException(422, "Owner is required when paying from owner funds")
+        raise HTTPException(422, "Choose the owner whose money pays for this")
     amount, gst = r2(body.amount), r2(body.gst_amount)
     e = {"id": new_id(), "code": await next_code("expense", "EXP-", 5), **body.model_dump(), "amount": amount, "gst_amount": gst,
          "owner_id": owner_id if body.paid_from == "owner_funds" else body.owner_id, "branch_id": branch or home_branch(user) or await head_office_id(),

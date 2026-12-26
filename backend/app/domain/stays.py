@@ -17,15 +17,15 @@ def calc_shortstay(check_in: date, check_out: date, nightly_rate, discount=0, cl
         raise ValueError(f"A stay can be up to {MAX_NIGHTS} nights. Make a lease for anything longer.")
     vals = [nightly_rate, discount, cleaning_fee, platform_fee, operating_costs, mgmt_fee_pct, room_total]
     if any(float(v or 0) < 0 for v in vals):
-        raise ValueError("Amounts cannot be negative")
+        raise ValueError("Amounts cannot be below zero")
     if float(mgmt_fee_pct or 0) > 100:
-        raise ValueError("Management fee cannot exceed 100%")
+        raise ValueError("Our fee cannot be above 100%")
     room = r2(room_total) if room_total else r2(nights * float(nightly_rate))
     gross = r2(room - float(discount or 0) + float(cleaning_fee or 0))
     if gross < 0:
-        raise ValueError("Discount exceeds booking value")
+        raise ValueError("The discount is more than the stay costs")
     if float(platform_fee or 0) > gross:
-        raise ValueError("The platform fee is more than the booking value")
+        raise ValueError("The platform's fee is more than the stay costs")
     return {"nights": nights, "room_revenue": room, "adr": r2(room / nights), "gross": gross,
             **split_money(gross, platform_fee, operating_costs, mgmt_fee_pct)}
 
