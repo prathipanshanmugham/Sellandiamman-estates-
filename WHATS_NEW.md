@@ -1,7 +1,7 @@
 # What's new: the whole app rebuilt (27 December 2026, version 2026.12.1)
 
 Server, staff app, portals and website were gone through line by line, taken apart and put together again. Everything you
-asked for before is still there, at the same addresses, with the same logins. More than 130 faults are fixed.
+asked for before is still there, at the same addresses, with the same logins. More than 140 faults are fixed.
 
 ## Money and rent that were wrong, and are right now
 - **Late rent reaches the owner.** Rent that came in after a month was settled was never paid out. Everything received and not
@@ -28,11 +28,18 @@ asked for before is still there, at the same addresses, with the same logins. Mo
 - Repairs and requests stay in step: cancelling one side no longer leaves the other open for ever.
 - Short stays: dates of a direct booking can be changed; no-shows and cancelled stays with a charge can be settled; one empty
   answer from a platform no longer cancels all its bookings; a cancelled booking that comes back blocks the dates again.
-- Employees can make customer logins. One person can be tenant and owner with the same email.
+- Employees can make customer logins. One person can be tenant and owner with the same email. An invitation that went to a
+  wrong address can be taken back.
+- **Search finds it**: words in any order, a phone number typed as 98765 43210 or +91 98765-43210. When nothing fits in the
+  group you are looking at, one tap looks in all of them.
+- When a lease ends, the home waits under "To publish" instead of staying "Sold or let".
+- AI agents read lists of any length. They were told "50" when there were more.
+- Messages, reminders and refusals are in everyday words, with dates such as 5 Jan 2027, 4:00 pm.
 
 ## Safer
 - The website no longer gives away the price of a "price on request" home, the exact spot of a property, or the place where a
   photo was taken. A stranger typing someone's phone number can no longer get that person's login link.
+- Once a password is set, links that were sent before stop working. Buyers do not see what we earn on a deal.
 - Customers no longer see notes meant for staff. Branch staff see only their branch in documents, tasks and reports.
 - Outdated building blocks of the website were replaced: 142 known faults in them before, 2 now (both only used while building,
   never on the live site).
@@ -58,7 +65,7 @@ asked for before is still there, at the same addresses, with the same logins. Mo
 
 ## For whoever works on the code
 - `backend/app` in clear layers and `frontend/src` in site, signin, portal, staff and shared; see the README.
-- 219 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
+- 227 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
 - 40 unused packages, 41 unused components and a 4,700-line second copy of the server's rules for the preview are gone.
 
 After the update, stays that the old version had already settled wait once more in the owner's next statement: leave out the

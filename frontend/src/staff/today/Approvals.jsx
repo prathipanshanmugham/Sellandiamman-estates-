@@ -7,7 +7,7 @@ import { useListPage } from "../../shared/load";
 import { Badge, Chips, DataTable, Do, PageHeader } from "../../shared/view";
 import { useCounts } from "../Layout";
 
-const KIND = { commission_change: "Commission change", ledger_reversal: "Taking a posting back", credit_note: "Credit note or refund", booking_refund: "Guest refund" };
+const KIND = { commission_change: "Commission change", ledger_reversal: "Taking an entry back", credit_note: "Credit note or refund", booking_refund: "Guest refund" };
 const about = (a) => recordUrl(a.entity_type, a.entity_id) || (a.entity_type === "ledger_entry" ? "/erp/ledger" : null);
 
 export default function Approvals() {

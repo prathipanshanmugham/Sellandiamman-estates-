@@ -359,7 +359,7 @@ class RenewIn(BaseModel):
 @router.post("/properties/{pid}/verify")
 async def verify(pid: str, body: VerifyIn, user=Depends(require("properties", "a"))):
     p = await get_scoped("properties", "properties", user, pid)
-    if p["status"] not in ("verification_pending", "verified", "ready_to_market", "published", "under_offer"):
+    if p["status"] in ("draft", "inactive", "archived"):
         raise HTTPException(422, "Send it to be checked first")
     ok = body.ownership_verified and body.authorization_signed and body.authorization_expiry >= today_str()
     result = "verified" if ok else "rejected"
@@ -370,7 +370,7 @@ async def verify(pid: str, body: VerifyIn, user=Depends(require("properties", "a
                                       "expiry": body.authorization_expiry}}, None
     if ok and p["status"] == "verification_pending":
         upd["status"] = "verified"
-    elif not ok and p["status"] != "verification_pending":  # a listing that fails its check comes off the website
+    elif not ok and p["status"] not in ("verification_pending", "closed"):  # a listing that fails its check comes off the website
         upd["status"] = "verification_pending"
         history = {"by": user["name"], "action": "unpublished (verification rejected)", "notes": body.notes}
     new = await P.save(p, upd, history)

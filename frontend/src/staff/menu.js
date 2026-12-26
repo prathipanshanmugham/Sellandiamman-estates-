@@ -1,6 +1,6 @@
 // The staff menu, grouped by the work people do. `rights`: who sees it; `counts`: which to-do numbers show beside it.
 import {
-  BarChart3, Bot, Building2, Calculator, CalendarDays, CalendarRange, CheckSquare, ClipboardList, Contact, FileSignature, FileText, FolderLock, Gauge, HandCoins, Handshake, Home, KeyRound, LifeBuoy, LineChart, LockKeyhole,
+  BarChart3, Bot, Building2, Calculator, CalendarDays, CalendarRange, CheckSquare, ClipboardList, Contact, FileSignature, FileText, FolderLock, Gauge, HandCoins, Handshake, KeyRound, LifeBuoy, LineChart, LockKeyhole,
   MapPin, MapPinned, Megaphone, Network, Newspaper, PanelsTopLeft, PiggyBank, Receipt, ReceiptText, ScrollText, Settings, ShieldCheck, Stamp, Users, UserSquare, Wallet, Wrench,
 } from "lucide-react";
 
@@ -51,7 +51,6 @@ export const MENU = [
     { to: "/erp/settings", text: "Settings", icon: Settings, rights: "settings" },
     { to: "/erp/audit", text: "Activity log", short: "Activity", icon: KeyRound, rights: "audit" }] },
 ];
-export const TODO_ICON = Home;
 
 const has = (can, rights) => !rights || rights.split("|").some((r) => can(...r.split(":")));
 export const menuFor = (can) => MENU.map((g) => ({ ...g, items: g.items.filter((i) => has(can, i.rights)) })).filter((g) => g.items.length);

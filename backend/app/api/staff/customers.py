@@ -103,24 +103,25 @@ async def new_customer(body: CustomerIn, user=Depends(require("customers", "w"))
 
 @router.get("/customers/duplicates")
 async def duplicates(user=Depends(require("customers", "w"))):
-    """Pairs that look like the same person: same mobile, same email, or same name in the same town."""
+    """Pairs that look like the same person: same mobile, same email, or same name unless the towns differ."""
     rows = await db.customers.find({**C.ALIVE, "anonymised": {"$ne": True}, **scope(user, "customers")}, {
         "_id": 0, "id": 1, "code": 1, "name": 1, "phone": 1, "alt_phone": 1, "email": 1, "city": 1, "types": 1}).to_list(50000)
-    groups = {}
+    groups, town = {}, lambda c: (c.get("city") or "").strip().lower()
     for c in rows:
         name = re.sub(r"[^a-z\u0b80-\u0bff]", "", (c.get("name") or "").lower())
         keys = {("Same mobile number", p) for p in (c.get("phone"), c.get("alt_phone")) if p}
         if c.get("email"):
             keys.add(("Same email", c["email"]))
         if len(name) > 5:
-            keys.add(("Same name and town", f"{name}:{(c.get('city') or '').lower()}"))
+            keys.add(("Same name", name))
         for k in keys:
             groups.setdefault(k, []).append(c)
     pairs, seen = [], set()
     for (reason, _), group in sorted(groups.items(), key=lambda g: g[0][0], reverse=True):
-        for a, b in itertools.pairwise(group):
+        for a, b in itertools.combinations(group[:20], 2):
             pair = frozenset((a["id"], b["id"]))
-            if pair not in seen:
+            elsewhere = reason == "Same name" and town(a) and town(b) and town(a) != town(b)
+            if pair not in seen and not elsewhere:
                 seen.add(pair)
                 pairs.append({"a": a, "b": b, "reason": reason})
     return pairs[:300]

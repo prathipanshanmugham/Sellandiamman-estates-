@@ -18,21 +18,17 @@ export const placeUrl = (city, locality) => `/properties-in/${slugify(city)}${lo
 
 // Static files from /public. PUBLIC_URL is "" on the live site and "." in the hosted preview.
 export const asset = (p) => (p && p.startsWith("/") ? `${process.env.PUBLIC_URL || ""}${p}` : p);
-let resolver = null; // the preview keeps uploaded photos inside the page
-export const setPhotoResolver = (fn) => { resolver = fn; };
 const MEDIA = "/api/public/media/";
 /** Address of a photo, no wider than needed (480, 960 or 1600 px). */
 export function photo(url, width) {
   if (!url) return asset("/images/placeholder.svg");
-  const ready = resolver?.(url);
-  if (ready) return ready;
   if (url.startsWith(MEDIA) && width) return `${BACKEND}${url.split("?")[0]}?w=${width}`;
   return url.startsWith("/api/") ? `${BACKEND}${url}` : asset(url);
 }
 /** For <img>: the phone picks the size it needs. */
 export const photoSet = (url, sizes = "100vw", width = 960) => ({
   src: photo(url, width),
-  ...(url?.startsWith(MEDIA) && !resolver ? { srcSet: [480, 960, 1600].map((w) => `${photo(url, w)} ${w}w`).join(", "), sizes } : {}),
+  ...(url?.startsWith(MEDIA) ? { srcSet: [480, 960, 1600].map((w) => `${photo(url, w)} ${w}w`).join(", "), sizes } : {}),
 });
 
 export async function copyText(text) {
