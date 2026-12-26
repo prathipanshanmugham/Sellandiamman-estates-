@@ -12,12 +12,21 @@ def pick(data: dict, allowed):
     return {k: data[k] for k in allowed if k in data}
 
 
+def given(**filters):
+    """Only the filters that were filled in."""
+    return {k: v for k, v in filters.items() if v not in (None, "")}
+
+
 def normalize_phone(raw: str) -> str:
+    """Indian mobiles in any common form become +91XXXXXXXXXX; numbers abroad keep their own country code."""
     digits = re.sub(r"[\s\-().]", "", raw or "")
     m = PHONE_RE.match(digits)
-    if not m:
-        raise HTTPException(422, "Enter a valid 10-digit Indian mobile number")
-    return "+91" + m.group(1)
+    if m:
+        return "+91" + m.group(1)
+    abroad = re.sub(r"^00", "+", digits)
+    if re.fullmatch(r"\+[1-9]\d{7,14}", abroad) and not abroad.startswith("+91"):
+        return abroad
+    raise HTTPException(422, "Enter a valid 10-digit Indian mobile number, or + and the country code for a number abroad")
 
 
 def contains(q, length=60):

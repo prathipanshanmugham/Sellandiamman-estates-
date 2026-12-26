@@ -15,6 +15,7 @@ from app import APP_VERSION
 from app.api import ROUTERS
 from app.core.config import SITE_URL, logger
 from app.core.db import client, db
+from app.core.errors import AlreadyThere
 from app.jobs import scheduler
 from app.services import vault
 from app.setup.core import seed
@@ -83,8 +84,16 @@ async def lifespan(_app):
     client.close()
 
 
-app = FastAPI(title="Sellandiamman Estates API", version=APP_VERSION, docs_url="/api/docs",
-              openapi_url="/api/openapi.json", lifespan=lifespan)
+DOCS = os.environ.get("API_DOCS") == "true"  # the list of every API call is for developers, not for the public
+app = FastAPI(title="Sellandiamman Estates API", version=APP_VERSION, docs_url="/api/docs" if DOCS else None,
+              redoc_url=None, openapi_url="/api/openapi.json" if DOCS else None, lifespan=lifespan)
+
+
+@app.exception_handler(AlreadyThere)
+async def already_there(_request, e):
+    return JSONResponse({"detail": e.detail, "existing": e.existing}, status_code=e.status_code)
+
+
 for r in ROUTERS:
     app.include_router(r, prefix="/api")
 app.add_middleware(GZipMiddleware, minimum_size=1024)

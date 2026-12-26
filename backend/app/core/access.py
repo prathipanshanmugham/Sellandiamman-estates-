@@ -38,6 +38,11 @@ def forget_account(uid):
     _sessions.clear()
 
 
+def forget_everyone():
+    _accounts.clear()
+    _sessions.clear()
+
+
 def session_hours(role):
     """(hours without use, hours at most) a sign-in lasts."""
     return (PORTAL_IDLE_HOURS, PORTAL_MAX_HOURS) if role in PORTAL_ROLES else (STAFF_IDLE_HOURS, STAFF_MAX_HOURS)
@@ -88,7 +93,8 @@ async def _keep_alive(sess, role):
 
 
 def read_branch(request: Request):
-    REQ_BRANCH.set((request.headers.get("x-branch") or "").strip()[:40] or None)
+    """The picked branch comes with each call; a file opened in a new tab carries it in the address (?_branch=)."""
+    REQ_BRANCH.set((request.headers.get("x-branch") or request.query_params.get("_branch") or "").strip()[:40] or None)
 
 
 async def current_user(request: Request):
@@ -202,12 +208,22 @@ def home_branch(user):
     return (user.get("branch_ids") or [None])[0] if user else None
 
 
-def scope(user, module):
-    """Mongo filter for the records of an area this person may see."""
+def reach(user, module):
+    """Mongo filter for the records of an area this person may open. The branch picked in the app narrows lists and
+    totals, not single records: a message about another of their branches must still open."""
     f = {}
     field = OWN_SCOPE.get(user["role"], {}).get(module)
     if field:
         f[field] = user["id"]
+    allowed = allowed_branches(user) if module in BRANCH_SCOPED else None
+    if allowed is not None:
+        f["branch_id"] = {"$in": allowed}
+    return f
+
+
+def scope(user, module):
+    """Mongo filter for lists and totals: what the person may see, in the branch they picked."""
+    f = reach(user, module)
     if module in BRANCH_SCOPED:
         f.update(branch_filter(user))
     return f
@@ -218,7 +234,7 @@ def is_scoped(user, module):
 
 
 async def get_scoped(coll, module, user, rid, fields=None):
-    doc = await db[coll].find_one({"id": rid, "deleted": {"$ne": True}, **scope(user, module)}, fields or {"_id": 0})
+    doc = await db[coll].find_one({"id": rid, "deleted": {"$ne": True}, **reach(user, module)}, fields or {"_id": 0})
     if not doc:
         raise HTTPException(404, "Record not found")
     return doc

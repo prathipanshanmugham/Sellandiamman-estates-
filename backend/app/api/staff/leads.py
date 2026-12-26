@@ -1,285 +1,333 @@
 """Enquiries."""
+import asyncio
 import csv
 import io
-import re
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.core.access import can, check_branch, get_scoped, home_branch, is_scoped, require, scope
+from app.core.access import branch_filter, can, check_branch, get_scoped, home_branch, is_scoped, require, scope
 from app.core.audit import audit
-from app.core.clock import now_iso
+from app.core.clock import ist_day, ist_now_str, now_iso
 from app.core.db import db
-from app.core.ids import new_id, next_code
+from app.core.errors import AlreadyThere
 from app.core.notify import notify
-from app.core.text import normalize_phone
-from app.domain.commission import default_checklist
-from app.domain.leads import CUSTOMER_TYPES, LEAD_STAGES, SOURCES, match_query, match_score
-from app.services.leads import add_activity, anonymise_lead_record, branch_from_text, create_lead, ist_now_str
+from app.core.paging import Page, find_page, paging
+from app.core.text import contains, csv_cell, given, normalize_phone
+from app.domain.leads import CLOSED, CUSTOMER_TYPES, INTERESTS, LEAD_STAGES, OPEN_STAGES, SOURCES, match_query, match_score
+from app.services.deals import OPEN as OPEN_DEALS
+from app.services.deals import create_deal
+from app.services.leads import add_activity, anonymise_lead_record, branch_from_text, create_lead, set_stage
+from app.services.people import check_assignee, names_of
 
 router = APIRouter()
 
+CustomerType = Literal["buyer", "seller", "tenant", "landlord", "guest", "investor", "business"]
+Source = Literal["website", "whatsapp", "phone", "referral", "walk_in", "portal", "social", "broker", "existing_customer", "campaign"]
+Interest = Literal["buy", "rent", "lease", "short_stay", "sell", "management", "commercial", "other"]
+WHEN = r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$"
+LIST_FIELDS = {"contacts": 0, "utm_source": 0, "consent": 0}
 
-class LeadIn(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    phone: str
+
+class LeadPatch(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
+    phone: Optional[str] = Field(None, max_length=20)
     email: Optional[str] = Field(None, max_length=120)
     organization: Optional[str] = Field(None, max_length=120)
-    customer_type: str = "buyer"
-    source: str = "phone"
-    interest: str = "buy"
+    customer_type: Optional[CustomerType] = None
+    interest: Optional[Interest] = None
     budget_min: Optional[float] = Field(None, ge=0)
     budget_max: Optional[float] = Field(None, ge=0)
-    preferred_locations: Optional[str] = None
+    preferred_locations: Optional[str] = Field(None, max_length=300)
     requirements: Optional[str] = Field(None, max_length=3000)
     property_id: Optional[str] = None
     assigned_to: Optional[str] = None
     branch_id: Optional[str] = None
-    next_follow_up: Optional[str] = None
+    next_follow_up: Optional[str] = Field(None, pattern=WHEN)
+    preferred_contact: Optional[Literal["phone", "whatsapp", "email"]] = None
+    marketing_consent: Optional[bool] = None
+    contacts: Optional[List[dict]] = Field(None, max_length=20)
+    stage: Optional[str] = None
+    lost_reason: Optional[str] = Field(None, max_length=300)
+
+
+class LeadIn(LeadPatch):
+    name: str = Field(min_length=2, max_length=100)
+    phone: str = Field(max_length=20)
+    source: Source = "phone"
+    interest: Interest = "buy"
+    preferred_contact: Literal["phone", "whatsapp", "email"] = "phone"
     marketing_consent: bool = False
-    preferred_contact: str = "phone"
     campaign_id: Optional[str] = None
     force: bool = False
 
 
-class LeadPatch(BaseModel):
-    name: Optional[str] = None
-    email: Optional[str] = None
-    organization: Optional[str] = None
-    customer_type: Optional[str] = None
-    interest: Optional[str] = None
-    budget_min: Optional[float] = None
-    budget_max: Optional[float] = None
-    preferred_locations: Optional[str] = None
-    requirements: Optional[str] = None
-    property_id: Optional[str] = None
-    assigned_to: Optional[str] = None
-    branch_id: Optional[str] = None
-    next_follow_up: Optional[str] = None
-    stage: Optional[str] = None
-    lost_reason: Optional[str] = None
-    preferred_contact: Optional[str] = None
-    marketing_consent: Optional[bool] = None
-    contacts: Optional[List[dict]] = None
-
-
 class ActivityIn(BaseModel):
-    kind: str = Field(pattern=r"^(call|whatsapp|email|meeting|note|sms)$")
+    kind: Literal["call", "whatsapp", "email", "meeting", "note", "sms"]
     notes: str = Field(min_length=1, max_length=3000)
-    outcome: Optional[str] = None
-    next_follow_up: Optional[str] = None
+    outcome: Optional[str] = Field(None, max_length=200)
+    next_follow_up: Optional[str] = Field(None, pattern=WHEN)
+    clear_follow_up: bool = False
 
 
 class ConvertIn(BaseModel):
     property_id: str
-    deal_type: str = Field(pattern=r"^(sale|rent|lease)$")
+    deal_type: Literal["sale", "rent", "lease"]
 
 
-def _validate(data):
-    if data.get("customer_type") and data["customer_type"] not in CUSTOMER_TYPES:
-        raise HTTPException(422, "Invalid customer type")
-    if data.get("source") and data["source"] not in SOURCES:
-        raise HTTPException(422, "Invalid lead source")
-
-
-@router.get("/leads")
-async def list_leads(stage: Optional[str] = None, source: Optional[str] = None, assigned_to: Optional[str] = None,
-                     q: Optional[str] = None, overdue: bool = False, user=Depends(require("leads", "r"))):
-    f = {"deleted": {"$ne": True}, **scope(user, "leads")}
+def _filter(user, stage=None, source=None, assigned_to=None, interest=None, q=None, overdue=False):
+    """stage can be one stage, "open" or several separated by commas."""
+    f = {"deleted": {"$ne": True}, **scope(user, "leads"), **given(source=source, interest=interest)}
     if stage:
-        f["stage"] = stage
-    if source:
-        f["source"] = source
+        f["stage"] = {"$in": OPEN_STAGES if stage == "open" else stage.split(",")}
     if assigned_to and not is_scoped(user, "leads"):
         f["assigned_to"] = None if assigned_to == "unassigned" else assigned_to
     if overdue:
         f["next_follow_up"] = {"$lt": ist_now_str(), "$ne": None}
-        f["stage"] = {"$nin": ["won", "lost"]}
+        if not stage:
+            f["stage"] = {"$in": OPEN_STAGES}
     if q:
-        rx = {"$regex": re.escape(q[:60]), "$options": "i"}
-        f["$or"] = [{"name": rx}, {"phone": rx}, {"code": rx}, {"email": rx}]
-    rows = await db.leads.find(f, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    return rows
+        f["$or"] = [{k: contains(q)} for k in ("name", "phone", "code", "email", "organization", "preferred_locations")]
+    return f
+
+
+async def _named(rows):
+    names = await names_of(r.get("assigned_to") for r in rows)
+    return [{**r, "assigned_name": names.get(r.get("assigned_to"))} for r in rows]
+
+
+@router.get("/leads")
+async def list_leads(stage: Optional[str] = None, source: Optional[str] = None, assigned_to: Optional[str] = None, interest: Optional[str] = None,
+                     q: Optional[str] = None, overdue: bool = False, sort: str = "recent", page: Page = Depends(paging), user=Depends(require("leads", "r"))):
+    order = {"follow_up": [("next_follow_up", 1)], "name": [("name", 1)]}.get(sort, [("last_enquiry_at", -1), ("created_at", -1)])
+    out = await find_page("leads", _filter(user, stage, source, assigned_to, interest, q, overdue), page, LIST_FIELDS, order)
+    mine = _filter(user)
+    groups, late, unassigned = await asyncio.gather(
+        db.leads.aggregate([{"$match": _filter(user, None, source, assigned_to, interest, q)}, {"$group": {"_id": "$stage", "n": {"$sum": 1}}}]).to_list(20),
+        db.leads.count_documents(_filter(user, overdue=True)), db.leads.count_documents({**mine, "assigned_to": None, "stage": {"$in": OPEN_STAGES}}))
+    n = {g["_id"]: g["n"] for g in groups}
+    return {**out, "items": await _named(out["items"]), "counts": {s: n.get(s, 0) for s in LEAD_STAGES}, "overdue": late, "unassigned": unassigned}
+
+
+@router.get("/leads/board")
+async def board(source: Optional[str] = None, assigned_to: Optional[str] = None, interest: Optional[str] = None, q: Optional[str] = None,
+                user=Depends(require("leads", "r"))):
+    """The newest enquiries of each open stage, for the board."""
+    async def column(stage):
+        f = _filter(user, stage, source, assigned_to, interest, q)
+        total, rows = await asyncio.gather(db.leads.count_documents(f), db.leads.find(f, {"_id": 0, **LIST_FIELDS}).sort("last_enquiry_at", -1).limit(30).to_list(30))
+        return {"stage": stage, "total": total, "items": await _named(rows)}
+    return await asyncio.gather(*(column(s) for s in OPEN_STAGES))
 
 
 @router.post("/leads")
 async def new_lead(body: LeadIn, user=Depends(require("leads", "w"))):
     data = body.model_dump()
-    _validate(data)
     data["phone"] = normalize_phone(data["phone"])
     if is_scoped(user, "leads"):
         data["assigned_to"] = user["id"]
+    else:
+        await check_assignee(data.get("assigned_to"), "leads", "enquiries")
     if data.get("branch_id"):
         check_branch(user, data["branch_id"])
     else:
         data["branch_id"] = home_branch(user) or await branch_from_text(data.get("preferred_locations"))
-    existing = await db.leads.find_one({"phone": data["phone"], "stage": {"$nin": ["won", "lost"]},
-                                        "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "code": 1, "name": 1})
+    existing = await db.leads.find_one({"phone": data["phone"], "stage": {"$nin": CLOSED}, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "code": 1, "name": 1})
     if existing and not body.force:
-        raise HTTPException(409, f"Possible duplicate: open lead {existing['code']} ({existing['name']}) has this phone")
+        raise AlreadyThere(f"Possible duplicate: open lead {existing['code']} ({existing['name']}) has this phone", "lead", existing["id"])
     lead, _ = await create_lead({**data, "force": True}, user)
     await audit(user, "lead_created", "leads", lead["id"])
     return lead
 
 
 @router.get("/leads/export.csv")
-async def export_leads(user=Depends(require("leads", "e"))):
-    rows = await db.leads.find({"deleted": {"$ne": True}, **scope(user, "leads")}, {"_id": 0}).to_list(10000)
-    cols = ["code", "name", "phone", "email", "customer_type", "source", "interest", "stage", "assigned_to",
-            "next_follow_up", "created_at"]
+async def export_leads(stage: Optional[str] = None, source: Optional[str] = None, assigned_to: Optional[str] = None, interest: Optional[str] = None,
+                       q: Optional[str] = None, overdue: bool = False, user=Depends(require("leads", "e"))):
+    """The list as filtered on the screen."""
+    rows = await db.leads.find(_filter(user, stage, source, assigned_to, interest, q, overdue), {"_id": 0}).sort("created_at", -1).to_list(50000)
+    names = await names_of(r.get("assigned_to") for r in rows)
+    branches = {b["id"]: b["name"] async for b in db.branches.find({}, {"_id": 0, "id": 1, "name": 1})}
+    cols = ["code", "name", "phone", "email", "customer_type", "source", "interest", "budget_max", "preferred_locations", "stage", "lost_reason", "assigned_to",
+            "branch", "next_follow_up", "created_on"]
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     for r in rows:
-        w.writerow(r)
+        row = {**r, "phone": f" {r['phone']}" if r.get("phone") else "", "assigned_to": names.get(r.get("assigned_to")),
+               "branch": branches.get(r.get("branch_id")), "created_on": ist_day(r["created_at"])}
+        w.writerow({k: csv_cell(row.get(k)) for k in cols})
     await audit(user, "export", "leads", None, {"count": len(rows)})
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": "attachment; filename=leads.csv"})
 
 
 @router.post("/leads/import")
 async def import_leads(file: UploadFile = File(...), user=Depends(require("leads", "e"))):
+    """Columns: name, phone (needed); email, source, interest, type, budget, locations, requirements, branch."""
     if not can(user, "leads", "w"):
         raise HTTPException(403, "You do not have permission for this action")
     raw = (await file.read())[:2_000_000].decode("utf-8-sig", errors="ignore")
+    branches = {b["name"].lower(): b["id"] async for b in db.branches.find({"active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1})}
     created, skipped, errors = 0, 0, []
     for i, row in enumerate(csv.DictReader(io.StringIO(raw)), start=2):
+        row = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
         try:
             if not row.get("name") or not row.get("phone"):
                 raise ValueError("name and phone are required")
-            phone = normalize_phone(row["phone"])
-            data = {"name": row["name"].strip()[:100], "phone": phone, "email": row.get("email"),
-                    "source": row.get("source") if row.get("source") in SOURCES else "campaign",
-                    "interest": row.get("interest") or "buy", "customer_type": "buyer",
-                    "requirements": row.get("requirements"),
-                    "assigned_to": user["id"] if is_scoped(user, "leads") else None}
-            _, dup = await create_lead(data, user, "Imported from CSV")
+            interest, kind = (row.get("interest") or "buy").lower(), (row.get("type") or row.get("customer_type") or "").lower()
+            if interest not in INTERESTS:
+                raise ValueError(f"unknown interest '{interest}'. Use {', '.join(INTERESTS)}")
+            if kind and kind not in CUSTOMER_TYPES:
+                raise ValueError(f"unknown type '{kind}'. Use {', '.join(CUSTOMER_TYPES)}")
+            branch = branches.get((row.get("branch") or "").lower())
+            if row.get("branch") and not branch:
+                raise ValueError(f"unknown branch '{row['branch']}'")
+            if branch:
+                check_branch(user, branch)
+            budget = row.get("budget") or row.get("budget_max")
+            _, dup = await create_lead({
+                "name": row["name"][:100], "phone": normalize_phone(row["phone"]), "email": row.get("email") or None,
+                "source": row.get("source") if row.get("source") in SOURCES else "campaign", "interest": interest, "customer_type": kind or None,
+                "budget_max": float(budget.replace(",", "")) if budget else None, "requirements": row.get("requirements") or None,
+                "preferred_locations": row.get("locations") or row.get("preferred_locations") or None, "branch_id": branch or home_branch(user),
+                "assigned_to": user["id"] if is_scoped(user, "leads") else None}, user, "Imported from CSV")
             skipped += dup
             created += not dup
         except (ValueError, HTTPException) as e:
-            errors.append(f"Row {i}: {getattr(e, 'detail', str(e))}")
+            errors.append(f"Row {i}: {getattr(e, 'detail', None) or e}")
     await audit(user, "import", "leads", None, {"created": created, "duplicates": skipped})
     return {"created": created, "duplicates": skipped, "errors": errors[:50]}
 
 
+# ---------------- One enquiry ----------------
 @router.get("/leads/{lid}")
 async def get_lead(lid: str, user=Depends(require("leads", "r"))):
     lead = await get_scoped("leads", "leads", user, lid)
-    acts = await db.lead_activities.find({"lead_id": lid}, {"_id": 0}).sort("created_at", -1).to_list(500)
-    visits = await db.site_visits.find({"lead_id": lid}, {"_id": 0}).sort("scheduled_at", -1).to_list(100)
-    deals = await db.deals.find({"lead_id": lid}, {"_id": 0, "id": 1, "code": 1, "stage": 1, "title": 1}).to_list(20)
-    return {**lead, "activities": acts, "site_visits": visits, "deals": deals}
+    ids = list(dict.fromkeys([x for x in [lead.get("property_id"), *(lead.get("property_ids") or [])] if x]))
+    acts, visits, deals, props = await asyncio.gather(
+        db.lead_activities.find({"lead_id": lid}, {"_id": 0}).sort("created_at", -1).to_list(500),
+        db.site_visits.find({"lead_id": lid}, {"_id": 0}).sort("scheduled_at", -1).to_list(100),
+        db.deals.find({"lead_id": lid, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "code": 1, "stage": 1, "title": 1}).sort("created_at", -1).to_list(20),
+        db.properties.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "code": 1, "title": 1, "listing_id": 1, "status": 1}).to_list(50))
+    named = (await _named([lead]))[0]
+    return {**named, "activities": acts, "site_visits": visits, "deals": deals, "properties": sorted(props, key=lambda p: ids.index(p["id"])),
+            "open_deal": next((d["id"] for d in deals if d["stage"] in OPEN_DEALS), None)}
 
 
 @router.patch("/leads/{lid}")
 async def patch_lead(lid: str, body: LeadPatch, user=Depends(require("leads", "w"))):
     lead = await get_scoped("leads", "leads", user, lid)
     upd = body.model_dump(exclude_unset=True)
-    _validate(upd)
-    if "assigned_to" in upd and is_scoped(user, "leads"):
-        raise HTTPException(403, "Only managers can reassign leads")
+    stage, reason = upd.pop("stage", None), upd.pop("lost_reason", None)
+    for k in ("name", "customer_type", "interest", "branch_id", "preferred_contact"):
+        if k in upd and not upd[k]:
+            del upd[k]
+    if "assigned_to" in upd and upd["assigned_to"] != lead.get("assigned_to"):
+        if is_scoped(user, "leads"):
+            raise HTTPException(403, "Only managers can reassign leads")
+        await check_assignee(upd["assigned_to"], "leads", "enquiries")
     if upd.get("branch_id"):
         check_branch(user, upd["branch_id"])
-    if "stage" in upd:
-        if upd["stage"] not in LEAD_STAGES:
+    if "phone" in upd:
+        upd["phone"] = normalize_phone(upd["phone"])
+    if stage and stage != lead["stage"]:
+        if stage not in LEAD_STAGES:
             raise HTTPException(422, "Invalid stage")
-        if upd["stage"] == "lost" and not (upd.get("lost_reason") or lead.get("lost_reason")):
+        if stage == "lost" and not (reason or "").strip():
             raise HTTPException(422, "A lost reason is required")
-        if upd["stage"] == "won" and not await db.deals.find_one({"lead_id": lid, "stage": "won"}):
+        if stage == "won" and not await db.deals.find_one({"lead_id": lid, "stage": "won"}, {"_id": 0, "id": 1}):
             raise HTTPException(422, "Close a deal for this lead to mark it won")
     if "marketing_consent" in upd:
-        upd["consent"] = {"marketing": upd.pop("marketing_consent"), "recorded_at": now_iso()}
-    upd["updated_at"] = now_iso()
-    await db.leads.update_one({"id": lid}, {"$set": upd})
-    if "stage" in upd and upd["stage"] != lead["stage"]:
-        await add_activity(lid, "stage_change", f"Stage: {lead['stage']} → {upd['stage']}", user)
+        upd["consent"] = {"marketing": bool(upd.pop("marketing_consent")), "recorded_at": now_iso()}
+    if upd:
+        upd["updated_at"] = now_iso()
+        await db.leads.update_one({"id": lid}, {"$set": upd})
+    if stage:
+        upd.update(await set_stage(lead, stage, user, reason))
     if upd.get("assigned_to") and upd["assigned_to"] != lead.get("assigned_to"):
-        await add_activity(lid, "assigned", "Lead reassigned", user)
-        await notify([upd["assigned_to"]], f"Lead assigned to you: {lead['name']}", "", f"/erp/leads/{lid}",
+        await add_activity(lid, "assigned", f"Given to {(await names_of([upd['assigned_to']])).get(upd['assigned_to'])}", user)
+        await db.site_visits.update_many({"lead_id": lid, "status": {"$in": ["requested", "scheduled"]}}, {"$set": {"agent_id": upd["assigned_to"]}})
+        await notify([upd["assigned_to"]], f"Lead assigned to you: {lead['name']}", lead.get("requirements") or "", f"/erp/leads/{lid}",
                      dedupe=f"assign:{lid}:{upd['assigned_to']}")
     await audit(user, "lead_updated", "leads", lid, {k: v for k, v in upd.items() if k != "updated_at"})
-    return {**lead, **upd}
+    return (await _named([{**lead, **upd}]))[0]
 
 
 @router.post("/leads/{lid}/activities")
 async def add_lead_activity(lid: str, body: ActivityIn, user=Depends(require("leads", "w"))):
+    """Logs a call, message or note. The follow-up date changes only when a new one is given (or it is cleared)."""
     lead = await get_scoped("leads", "leads", user, lid)
     await add_activity(lid, body.kind, body.notes, user, {"outcome": body.outcome})
-    upd = {"updated_at": now_iso(), "last_contacted_at": now_iso(), "next_follow_up": body.next_follow_up}
-    if lead["stage"] == "new" and body.kind in ("call", "whatsapp", "email", "meeting", "sms"):
-        upd["stage"] = "contacted"
-        await add_activity(lid, "stage_change", "Stage: new → contacted", user)
+    upd = {"updated_at": now_iso()}
+    if body.kind != "note":
+        upd["last_contacted_at"] = now_iso()
+    if body.next_follow_up or body.clear_follow_up:
+        upd["next_follow_up"] = body.next_follow_up
     await db.leads.update_one({"id": lid}, {"$set": upd})
+    if lead["stage"] == "new" and body.kind != "note":
+        await set_stage(lead, "contacted", user)
     return {"ok": True}
 
 
 @router.get("/leads/{lid}/matches")
 async def lead_matches(lid: str, user=Depends(require("leads", "r"))):
-    """Listings that fit a lead's interest, budget and preferred locations, best first."""
+    """Listings of the person's branches that fit what the customer wants, best first (any agent's listing can be offered)."""
     lead = await get_scoped("leads", "leads", user, lid)
     if not can(user, "properties", "r"):
         raise HTTPException(403, "You do not have permission for this action")
-    props = await db.properties.find({**match_query(lead), **scope(user, "properties")},
-                                     {"_id": 0, "id": 1, "code": 1, "listing_id": 1, "title": 1, "locality": 1,
-                                      "city": 1, "pincode": 1, "price": 1, "price_unit": 1, "price_on_request": 1,
-                                      "bedrooms": 1, "category": 1, "transaction": 1, "status": 1, "images": 1,
-                                      "built_area": 1, "plot_area": 1, "area_unit": 1}).to_list(500)
+    props = await db.properties.find({**match_query(lead), **branch_filter(user)}, {
+        "_id": 0, "id": 1, "code": 1, "listing_id": 1, "title": 1, "locality": 1, "city": 1, "pincode": 1, "price": 1, "price_unit": 1, "price_on_request": 1,
+        "compare_price": 1, "bedrooms": 1, "category": 1, "transaction": 1, "status": 1, "images": {"$slice": 1}, "built_area": 1, "plot_area": 1,
+        "area_unit": 1}).to_list(2000)
+    shared = set(await db.lead_activities.distinct("property_id", {"lead_id": lid, "kind": "shared_listing"}))
     out = []
     for p in props:
-        s, why = match_score(lead, p)
-        out.append({**p, "score": s, "reasons": why})
-    out.sort(key=lambda x: (-x["score"], x.get("price") or 0))
-    shared = {a.get("property_id") for a in await db.lead_activities.find(
-        {"lead_id": lid, "kind": "shared_listing"}, {"_id": 0, "property_id": 1}).to_list(500)}
-    for p in out:
-        p["shared"] = p["id"] in shared
+        score, why = match_score(lead, p)
+        out.append({**p, "score": score, "reasons": why, "shared": p["id"] in shared, "live": p["status"] in ("published", "under_offer") and bool(p.get("listing_id"))})
+    out.sort(key=lambda x: (-x["score"], x.get("compare_price") or 0))
     return out[:20]
 
 
+class ShareIn(BaseModel):
+    property_ids: List[str] = Field(max_length=20)
+
+
 @router.post("/leads/{lid}/share-listings")
-async def share_listings(lid: str, body: dict, user=Depends(require("leads", "w"))):
+async def share_listings(lid: str, body: ShareIn, user=Depends(require("leads", "w"))):
     """Records which listings were sent to the customer (the message itself is sent from the user's WhatsApp)."""
     lead = await get_scoped("leads", "leads", user, lid)
-    ids = [str(x) for x in (body.get("property_ids") or [])][:20]
-    props = await db.properties.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "code": 1, "listing_id": 1}).to_list(20)
+    props = await db.properties.find({"id": {"$in": body.property_ids}, **branch_filter(user)}, {"_id": 0, "id": 1, "code": 1, "listing_id": 1}).to_list(20)
     for p in props:
-        await add_activity(lid, "shared_listing", f"Shared listing {p.get('listing_id') or p['code']}", user,
-                           {"property_id": p["id"]})
+        await add_activity(lid, "shared_listing", f"Shared listing {p.get('listing_id') or p['code']}", user, {"property_id": p["id"]})
     if props and lead["stage"] in ("new", "contacted", "qualified", "requirements"):
-        await db.leads.update_one({"id": lid}, {"$set": {"stage": "matched", "updated_at": now_iso()}})
-        await add_activity(lid, "stage_change", f"Stage: {lead['stage']} → matched", user)
+        await set_stage(lead, "matched", user)
     return {"shared": len(props)}
 
 
+class AnonymiseIn(BaseModel):
+    confirm: bool = False
+    reason: Optional[str] = Field(None, max_length=300)
+
+
 @router.post("/leads/{lid}/anonymise")
-async def anonymise_lead(lid: str, body: dict, user=Depends(require("leads", "a"))):
+async def anonymise_lead(lid: str, body: AnonymiseIn, user=Depends(require("leads", "a"))):
     """Data-protection request: removes the person's identity from the lead and its history, keeps the numbers."""
     lead = await get_scoped("leads", "leads", user, lid)
-    if not body.get("confirm"):
+    if not body.confirm:
         raise HTTPException(422, "Confirm that the customer asked for their data to be removed")
-    await anonymise_lead_record(lead, user, body.get("reason"))
+    await anonymise_lead_record(lead, user, body.reason)
     return {"ok": True}
 
 
 @router.post("/leads/{lid}/convert")
 async def convert_lead(lid: str, body: ConvertIn, user=Depends(require("deals", "w"))):
     lead = await get_scoped("leads", "leads", user, lid)
-    prop = await db.properties.find_one({"id": body.property_id, "deleted": {"$ne": True}, **scope(user, "properties")}, {"_id": 0})
-    if not prop:
-        raise HTTPException(404, "Property not found")
-    owner = await db.owners.find_one({"id": prop.get("owner_id")}, {"_id": 0, "name": 1}) or {}
-    deal = {"id": new_id(), "code": await next_code("deal", "SE-D-"), "title": f"{lead['name']} – {prop['title']}",
-            "deal_type": body.deal_type, "lead_id": lid, "property_id": prop["id"], "property_title": prop["title"],
-            "buyer_name": lead["name"], "buyer_phone": lead["phone"], "seller_name": owner.get("name"),
-            "stage": "negotiation", "assigned_to": lead.get("assigned_to") or user["id"],
-            "branch_id": lead.get("branch_id") or prop.get("branch_id"), "offers": [], "agreed_value": None,
-            "commission": None, "expected_commission": 0, "checklist": default_checklist(body.deal_type),
-            "history": [{"at": now_iso(), "by": user["name"], "event": "Deal created from lead"}],
-            "created_at": now_iso(), "deleted": False}
-    await db.deals.insert_one(dict(deal))
-    await db.leads.update_one({"id": lid}, {"$set": {"stage": "negotiation", "updated_at": now_iso()}})
-    await add_activity(lid, "stage_change", f"Converted to deal {deal['code']}", user)
-    await audit(user, "deal_created", "deals", deal["id"])
+    prop = await db.properties.find_one({"id": body.property_id}, {"_id": 0, "title": 1}) or {}
+    deal = await create_deal({"property_id": body.property_id, "deal_type": body.deal_type, "title": f"{lead['name']} – {prop.get('title', '')}",
+                              "buyer_name": lead["name"], "buyer_phone": lead.get("phone"), "assigned_to": lead.get("assigned_to")}, user, lead)
+    if lead["stage"] not in ("negotiation", "won"):
+        await set_stage(lead, "negotiation", user)
+    await add_activity(lid, "deal", f"Deal {deal['code']} opened", user)
     return deal

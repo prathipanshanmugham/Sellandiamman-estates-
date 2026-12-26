@@ -3,7 +3,7 @@ import re
 
 from fastapi import HTTPException
 
-from app.core.access import scope
+from app.core.access import reach
 from app.core.clock import now_iso, today_ist
 from app.core.config import UPLOAD_DIR
 from app.core.db import db
@@ -37,7 +37,7 @@ async def prefill(template, entity_type, entity_id, user):
         raise HTTPException(404, "Record not found")
     if entity_type in ("lease", "deal", "property"):
         mod = {"lease": "leases", "deal": "deals", "property": "properties"}[entity_type]
-        if not await db[coll].find_one({"id": entity_id, **scope(user, mod)}, {"_id": 0, "id": 1}):
+        if not await db[coll].find_one({"id": entity_id, **reach(user, mod)}, {"_id": 0, "id": 1}):
             raise HTTPException(404, "Record not found")
     prop = None
     if entity_type == "property":

@@ -3,27 +3,39 @@ from datetime import date, timedelta
 
 from app.domain.money import r2
 
+MAX_NIGHTS = 366  # one booking; a longer stay is a lease
+BOOK_AHEAD_DAYS = 730
+
 
 def calc_shortstay(check_in: date, check_out: date, nightly_rate, discount=0, cleaning_fee=0,
-                   platform_fee=0, operating_costs=0, mgmt_fee_pct=0):
+                   platform_fee=0, operating_costs=0, mgmt_fee_pct=0, room_total=None):
+    """Who gets what from a stay. room_total is used when nights cost different amounts (weekends, seasons)."""
     nights = (check_out - check_in).days
     if nights <= 0:
         raise ValueError("Check-out must be after check-in")
-    vals = [nightly_rate, discount, cleaning_fee, platform_fee, operating_costs, mgmt_fee_pct]
+    if nights > MAX_NIGHTS:
+        raise ValueError(f"A stay can be up to {MAX_NIGHTS} nights. Make a lease for anything longer.")
+    vals = [nightly_rate, discount, cleaning_fee, platform_fee, operating_costs, mgmt_fee_pct, room_total]
     if any(float(v or 0) < 0 for v in vals):
         raise ValueError("Amounts cannot be negative")
     if float(mgmt_fee_pct or 0) > 100:
         raise ValueError("Management fee cannot exceed 100%")
-    room = r2(nights * float(nightly_rate))
+    room = r2(room_total) if room_total else r2(nights * float(nightly_rate))
     gross = r2(room - float(discount or 0) + float(cleaning_fee or 0))
     if gross < 0:
         raise ValueError("Discount exceeds booking value")
+    if float(platform_fee or 0) > gross:
+        raise ValueError("The platform fee is more than the booking value")
+    return {"nights": nights, "room_revenue": room, "adr": r2(room / nights), "gross": gross,
+            **split_money(gross, platform_fee, operating_costs, mgmt_fee_pct)}
+
+
+def split_money(gross, platform_fee=0, operating_costs=0, mgmt_fee_pct=0):
+    """What is left of the guest's money after the platform, our fee and the running costs."""
     net = r2(gross - float(platform_fee or 0))
     fee = r2(net * float(mgmt_fee_pct or 0) / 100)
-    owner = r2(net - fee - float(operating_costs or 0))
-    return {"nights": nights, "room_revenue": room, "gross": gross, "platform_fee": r2(platform_fee),
-            "net_after_platform": net, "management_fee": fee, "operating_costs": r2(operating_costs),
-            "owner_payout": owner, "adr": r2(room / nights)}
+    return {"platform_fee": r2(platform_fee), "net_after_platform": net, "management_fee": fee, "operating_costs": r2(operating_costs),
+            "owner_payout": r2(net - fee - float(operating_costs or 0))}
 
 
 def ranges_overlap(a_start, a_end, b_start, b_end):
@@ -48,10 +60,11 @@ PLATFORMS = {
 def stay_quote(check_in: date, check_out: date, pricing: dict, guests=1):
     """Nightly price for each night from the property's pricing: seasons override weekends override the base rate;
     weekly (7+) and monthly (28+) discounts; extra-guest fee above the included guests."""
-    from datetime import timedelta
     nights = (check_out - check_in).days
     if nights <= 0:
         raise ValueError("Check-out must be after check-in")
+    if nights > MAX_NIGHTS:
+        raise ValueError(f"A stay can be up to {MAX_NIGHTS} nights")
     base = float(pricing.get("base_rate") or 0)
     if base <= 0:
         raise ValueError("Set a nightly rate for this property first")
@@ -81,14 +94,14 @@ def stay_quote(check_in: date, check_out: date, pricing: dict, guests=1):
             "avg_rate": r2((room - discount + extra) / nights)}
 
 
-def nights_between(check_in, check_out):
+def each_night(check_in, check_out):
     d, end = date.fromisoformat(check_in), date.fromisoformat(check_out)
     while d < end:
         yield d.isoformat()
         d += timedelta(days=1)
 
 
-LIVE = ["confirmed", "checked_in", "completed"]
+LIVE = ["confirmed", "checked_in", "completed"]  # stays that hold their nights
 
 
 def default_pricing(p):
@@ -98,10 +111,3 @@ def default_pricing(p):
 
 def pricing_of(p):
     return {**default_pricing(p), **(p.get("stay_pricing") or {})}
-
-
-def each_night(ci, co):
-    d, end = date.fromisoformat(ci), date.fromisoformat(co)
-    while d < end:
-        yield d.isoformat()
-        d += timedelta(days=1)

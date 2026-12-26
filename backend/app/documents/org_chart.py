@@ -120,7 +120,7 @@ def org_pdf_bytes(company, people, branches):
         y -= 6 * mm
         c.setFont("Helvetica-Bold", 7.5)
         c.setFillColor(MUTED)
-        for x, t in zip(cols, ["Name", "Designation", "Department", "Phone", "WhatsApp", "Email"]):
+        for x, t in zip(cols, ["Name", "Designation", "Department", "Phone", "WhatsApp", "Email"], strict=True):
             c.drawString(x, y, t.upper())
         y -= 5 * mm
         c.setFont("Helvetica", 8.6)
@@ -128,7 +128,7 @@ def org_pdf_bytes(company, people, branches):
         for p in sorted(members, key=lambda p: p["name"]):
             vals = [p["name"], p.get("designation") or p.get("role_label") or "", p.get("department") or "",
                     p.get("phone") or "", p.get("whatsapp") or "", p.get("email") or ""]
-            for x, v in zip(cols, vals):
+            for x, v in zip(cols, vals, strict=True):
                 c.drawString(x, y, str(v)[:40])
             y -= 5.2 * mm
             if y < 20 * mm:

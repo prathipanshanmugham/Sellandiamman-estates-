@@ -1,108 +1,132 @@
-"""Work orders and vendors."""
+"""Repair jobs (work orders) and vendors."""
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.access import check_branch, require, scope
+from app.core.access import require, scope
 from app.core.audit import audit
-from app.core.clock import now_iso
+from app.core.clock import now_iso, today_str
 from app.core.db import db
-from app.core.ids import new_id, next_code
-from app.core.notify import notify
-from app.core.text import normalize_phone
-from app.services.ledger import post_ledger
-from app.services.tickets import on_work_order_done
+from app.core.ids import new_id
+from app.core.paging import Page, find_page, paging
+from app.core.text import DATE, contains, given, normalize_phone
+from app.services.workorders import ACTIVE, DONE, change_work_order, create_work_order, work_order_or_404
 
 router = APIRouter()
+PRIORITY = r"^(low|medium|high|urgent)$"
+PAYER = r"^(owner|company|tenant)$"
 
 
 class WorkOrderIn(BaseModel):
     property_id: str
     title: str = Field(min_length=3, max_length=200)
-    description: Optional[str] = None
-    category: str = "general"
-    priority: str = Field("medium", pattern=r"^(low|medium|high|urgent)$")
-    due_date: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=3000)
+    category: str = Field("general", max_length=40)
+    priority: str = Field("medium", pattern=PRIORITY)
+    due_date: Optional[str] = Field(None, pattern=DATE)
     vendor_id: Optional[str] = None
     quote_amount: Optional[float] = Field(None, ge=0)
-    charge_to: str = Field("owner", pattern=r"^(owner|company)$")
-    reported_by: Optional[str] = None
+    charge_to: str = Field("owner", pattern=PAYER)
+    reported_by: Optional[str] = Field(None, max_length=120)
+
+
+class WorkOrderPatch(BaseModel):
+    title: Optional[str] = Field(None, min_length=3, max_length=200)
+    description: Optional[str] = Field(None, max_length=3000)
+    priority: Optional[str] = Field(None, pattern=PRIORITY)
+    due_date: Optional[str] = Field(None, pattern=DATE)
+    vendor_id: Optional[str] = None
+    quote_amount: Optional[float] = Field(None, ge=0)
+    charge_to: Optional[str] = Field(None, pattern=PAYER)
+    status: Optional[str] = Field(None, pattern=r"^(open|assigned|in_progress|completed|closed|cancelled)$")
+    actual_cost: Optional[float] = Field(None, ge=0)
+    completed_on: Optional[str] = Field(None, pattern=DATE)
+    note: Optional[str] = Field(None, max_length=1000)
 
 
 class VendorIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     phone: str
     trade: str = Field(min_length=2, max_length=60)
-    gstin: Optional[str] = None
-    notes: Optional[str] = None
+    gstin: Optional[str] = Field(None, max_length=15)
+    notes: Optional[str] = Field(None, max_length=1000)
 
 
-WO_FLOW = {"open": ["assigned", "cancelled"], "assigned": ["in_progress", "cancelled"],
-           "in_progress": ["completed", "cancelled"], "completed": ["closed"], "closed": [], "cancelled": []}
+class VendorPatch(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=120)
+    phone: Optional[str] = None
+    trade: Optional[str] = Field(None, min_length=2, max_length=60)
+    gstin: Optional[str] = Field(None, max_length=15)
+    notes: Optional[str] = Field(None, max_length=1000)
+    active: Optional[bool] = None
 
 
 @router.get("/work-orders")
-async def list_wo(status: Optional[str] = None, user=Depends(require("maintenance", "r"))):
-    f = {"status": status} if status else {}
-    f.update(scope(user, "maintenance"))
-    return await db.work_orders.find(f, {"_id": 0}).sort("created_at", -1).to_list(2000)
+async def list_wo(status: Optional[str] = None, q: Optional[str] = None, property_id: Optional[str] = None, vendor_id: Optional[str] = None,
+                  page: Page = Depends(paging), user=Depends(require("maintenance", "r"))):
+    """status: active, late, done, or one exact status."""
+    base = scope(user, "maintenance")
+    late = {"status": {"$in": list(ACTIVE)}, "due_date": {"$lt": today_str(), "$ne": None}}
+    groups = {"active": {"status": {"$in": list(ACTIVE)}}, "late": late, "done": {"status": {"$in": list(DONE)}}}
+    f = {**base, **(groups.get(status) or ({"status": status} if status else {}))}
+    f.update(given(property_id=property_id, vendor_id=vendor_id))
+    if q:
+        f["$or"] = [{k: contains(q)} for k in ("title", "code", "property_title", "vendor_name")]
+    out = await find_page("work_orders", f, page, {"history": 0})
+    counts = {k: await db.work_orders.count_documents({**base, **g}) for k, g in groups.items()}
+    return {**out, "counts": counts}
+
+
+@router.get("/work-orders/{wid}")
+async def get_wo(wid: str, user=Depends(require("maintenance", "r"))):
+    return await work_order_or_404(wid, user)
 
 
 @router.post("/work-orders")
 async def create_wo(body: WorkOrderIn, user=Depends(require("maintenance", "w"))):
-    prop = await db.properties.find_one({"id": body.property_id}, {"_id": 0, "title": 1, "code": 1, "assigned_manager": 1,
-                                                                   "branch_id": 1})
-    if not prop:
-        raise HTTPException(404, "Property not found")
-    check_branch(user, prop.get("branch_id"))
-    wo = {"id": new_id(), "code": await next_code("wo", "WO-", 5), **body.model_dump(), "property_title": prop["title"],
-          "branch_id": prop.get("branch_id"),
-          "status": "assigned" if body.vendor_id else "open", "actual_cost": None,
-          "history": [{"at": now_iso(), "by": user["name"], "event": "Created"}], "created_by": user["id"],
-          "created_at": now_iso()}
-    await db.work_orders.insert_one(dict(wo))
-    await notify([prop.get("assigned_manager")], f"Work order {wo['code']}: {body.title}", prop["title"],
-                 "/erp/maintenance", dedupe=f"wo:{wo['id']}")
-    return wo
+    return await create_work_order(body.model_dump(), user)
 
 
 @router.patch("/work-orders/{wid}")
-async def update_wo(wid: str, body: dict, user=Depends(require("maintenance", "w"))):
-    wo = await db.work_orders.find_one({"id": wid, **scope(user, "maintenance")}, {"_id": 0})
-    if not wo:
-        raise HTTPException(404, "Work order not found")
-    upd = {k: body[k] for k in ("vendor_id", "quote_amount", "due_date", "priority", "charge_to") if k in body}
-    st = body.get("status")
-    if st and st != wo["status"]:
-        if st not in WO_FLOW[wo["status"]]:
-            raise HTTPException(422, f"Cannot move from {wo['status']} to {st}")
-        upd["status"] = st
-        if st == "completed":
-            cost = body.get("actual_cost")
-            if cost is None or float(cost) < 0:
-                raise HTTPException(422, "Actual cost is required to complete")
-            upd["actual_cost"] = float(cost)
-            upd["completed_at"] = now_iso()
-    ev = body.get("note") or (f"Status → {st}" if st else "Updated")
-    await db.work_orders.update_one({"id": wid}, {"$set": upd, "$push": {"history": {"at": now_iso(), "by": user["name"],
-                                                                                      "event": ev}}})
-    if upd.get("status") == "completed" and upd["actual_cost"] > 0:
-        await post_ledger("company", "out", upd["actual_cost"], "work_order", wid, f"Vendor paid {wo['code']}", user,
-                          wo.get("vendor_id"), "expense:maintenance", wo.get("branch_id"))
-    if upd.get("status") == "completed" and wo.get("ticket_id"):
-        await on_work_order_done(wo, user)
-    await audit(user, "work_order_updated", "maintenance", wid, upd)
-    return {**wo, **upd}
+async def update_wo(wid: str, body: WorkOrderPatch, user=Depends(require("maintenance", "w"))):
+    return await change_work_order(await work_order_or_404(wid, user), body.model_dump(exclude_unset=True), user)
 
 
+# ---------------- Vendors ----------------
 @router.get("/vendors")
-async def vendors(user=Depends(require("maintenance", "r"))):
-    return await db.vendors.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
+async def vendors(all: bool = False, user=Depends(require("maintenance", "r"))):
+    """Vendors with the work they did for us; all=true also shows those switched off."""
+    rows = await db.vendors.find({} if all else {"active": {"$ne": False}}, {"_id": 0}).sort("name", 1).to_list(2000)
+    stats = {s["_id"]: s for s in await db.work_orders.aggregate([
+        {"$match": {"vendor_id": {"$ne": None}}},
+        {"$group": {"_id": "$vendor_id", "open": {"$sum": {"$cond": [{"$in": ["$status", list(ACTIVE)]}, 1, 0]}},
+                    "done": {"$sum": {"$cond": [{"$in": ["$status", list(DONE)]}, 1, 0]}}, "paid": {"$sum": {"$ifNull": ["$actual_cost", 0]}}}}]).to_list(5000)}
+    return [{**v, **{k: (stats.get(v["id"]) or {}).get(k, 0) for k in ("open", "done", "paid")}} for v in rows]
 
 
 @router.post("/vendors")
 async def new_vendor(body: VendorIn, user=Depends(require("maintenance", "w"))):
-    v = {"id": new_id(), **body.model_dump(), "phone": normalize_phone(body.phone), "created_at": now_iso()}
+    phone = normalize_phone(body.phone)
+    same = await db.vendors.find_one({"phone": phone}, {"_id": 0, "name": 1})
+    if same:
+        raise HTTPException(409, f"{same['name']} already has this mobile number")
+    v = {"id": new_id(), **body.model_dump(), "phone": phone, "active": True, "created_at": now_iso()}
     await db.vendors.insert_one(dict(v))
+    await audit(user, "vendor_added", "maintenance", v["id"], {"name": v["name"]})
     return v
+
+
+@router.patch("/vendors/{vid}")
+async def edit_vendor(vid: str, body: VendorPatch, user=Depends(require("maintenance", "w"))):
+    v = await db.vendors.find_one({"id": vid}, {"_id": 0})
+    if not v:
+        raise HTTPException(404, "Vendor not found")
+    upd = {k: x for k, x in body.model_dump(exclude_unset=True).items() if x is not None or k in ("gstin", "notes")}
+    if "phone" in upd:
+        upd["phone"] = normalize_phone(upd["phone"])
+    await db.vendors.update_one({"id": vid}, {"$set": upd})
+    if "name" in upd:
+        await db.work_orders.update_many({"vendor_id": vid}, {"$set": {"vendor_name": upd["name"]}})
+    await audit(user, "vendor_updated", "maintenance", vid, upd)
+    return {**v, **upd}

@@ -5,20 +5,22 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.api.staff.leases import RentIn, record_rent
-from app.core.access import require, scope
+from app.core.access import require
 from app.core.audit import audit
-from app.core.clock import now_iso
+from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
-from app.core.text import DATE, MONTH
+from app.core.paging import Page, find_page, paging
+from app.core.text import DATE, MONTH, contains
 from app.documents.pdf import inr
 from app.documents.receipts import bill_receipt_pdf_bytes
+from app.domain.money import r2
 from app.domain.rent import BILL_KINDS, PAY_METHODS, compute_amount, period_text
-from app.services.bills import apply_charge_payment, charge_view, get_charge_or_404, get_lease_or_404, get_notice_or_404
+from app.services.bills import OPEN, bills_filter, charge_or_404, charge_view, notice_or_404, pay_bill
 from app.services.customers import link_customer
 from app.services.logins import create_customer_login, tenant_user_ids
+from app.services.rent import lease_or_404, record_rent
 
 router = APIRouter()
 
@@ -48,34 +50,45 @@ class ChargePayIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=80)
 
 
-class NoticeIn(BaseModel):
-    kind: str = Field(pattern=r"^(rent|charge)$")
-    period: Optional[str] = Field(None, pattern=MONTH)
-    charge_id: Optional[str] = None
-    amount: float = Field(gt=0)
-    date: str = Field(pattern=DATE)
-    method: str = Field(pattern=PAY_METHODS)
-    reference: Optional[str] = Field(None, max_length=80)
-    note: Optional[str] = Field(None, max_length=300)
-    idempotency_key: str = Field(min_length=8, max_length=80)
+class ConfirmIn(BaseModel):
+    """What actually reached the bank, when it differs from what the tenant wrote."""
+    amount: Optional[float] = Field(None, gt=0)
+    date: Optional[str] = Field(None, pattern=DATE)
 
 
+class ReasonIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class LoginIn(BaseModel):
+    email: Optional[str] = Field(None, max_length=200)
+
+
+# ---------------- Bills ----------------
 @router.get("/charges")
-async def list_charges(status: Optional[str] = None, kind: Optional[str] = None, user=Depends(require("leases", "r"))):
-    lids = [ls["id"] for ls in await db.leases.find(scope(user, "leases"), {"_id": 0, "id": 1}).to_list(5000)]
-    f = {"lease_id": {"$in": lids}}
-    if status == "open":
-        f["status"] = {"$in": ["due", "partly_paid"]}
+async def list_charges(status: Optional[str] = None, kind: Optional[str] = None, q: Optional[str] = None,
+                       page: Page = Depends(paging), user=Depends(require("leases", "r"))):
+    """status: open, overdue, or one of due, partly_paid, paid, waived."""
+    f = await bills_filter(user)
+    if status in ("open", "overdue"):
+        f["status"] = {"$in": list(OPEN)}
+        if status == "overdue":
+            f["due_date"] = {"$lt": today_str()}
     elif status:
         f["status"] = status
     if kind:
         f["kind"] = kind
-    return [charge_view(c) for c in await db.lease_charges.find(f, {"_id": 0}).sort("due_date", -1).to_list(3000)]
+    if q:
+        f["$or"] = [{k: contains(q)} for k in ("label", "tenant_name", "property_title", "code", "lease_code", "consumer_no")]
+    out = await find_page("lease_charges", f, page, sort=(("due_date", -1), ("created_at", -1)))
+    due = await db.lease_charges.aggregate([{"$match": {**f, "status": {"$in": list(OPEN)}}}, {"$group": {
+        "_id": None, "amount": {"$sum": "$amount"}, "paid": {"$sum": "$paid"}}}]).to_list(1) if status not in ("paid", "waived") else []
+    return {**out, "items": [charge_view(c) for c in out["items"]], "balance": round(due[0]["amount"] - due[0]["paid"], 2) if due else 0}
 
 
 @router.post("/leases/{lid}/charges")
 async def add_charge(lid: str, body: ChargeIn, user=Depends(require("leases", "w"))):
-    lease = await get_lease_or_404(lid, user)
+    lease = await lease_or_404(lid, user)
     if body.kind not in BILL_KINDS:
         raise HTTPException(422, "Choose the type of bill")
     if body.period_to and body.period_to < body.period:
@@ -97,33 +110,34 @@ async def add_charge(lid: str, body: ChargeIn, user=Depends(require("leases", "w
 
 @router.post("/charges/{cid}/pay")
 async def pay_charge(cid: str, body: ChargePayIn, user=Depends(require("leases", "w"))):
-    c = await get_charge_or_404(cid, user)
-    p, status = await apply_charge_payment(c, body.model_dump(), user)
-    lease = await db.leases.find_one({"id": c["lease_id"]}, {"_id": 0, "customer_id": 1})
-    await notify(await tenant_user_ids(lease or {}), f"Payment received: {c['label']}", inr(p["amount"]), "/tenant/bills",
-                 dedupe=f"billpay:{p['id']}")
+    c = await charge_or_404(cid, user)
+    p, status = await pay_bill(c, body.amount, body.method, body.date, body.idempotency_key, user, body.reference)
+    await notify(await tenant_user_ids(c), f"Payment received: {c['label']}", inr(p["amount"]), "/tenant/bills", dedupe=f"billpay:{p['id']}")
     return {**p, "bill_status": status}
 
 
 @router.post("/charges/{cid}/waive")
-async def waive_charge(cid: str, body: dict, user=Depends(require("leases", "w"))):
-    c = await get_charge_or_404(cid, user)
-    if c.get("paid"):
-        raise HTTPException(422, "Part of this bill is paid; it cannot be waived")
-    reason = str(body.get("reason") or "").strip()
-    if len(reason) < 3:
-        raise HTTPException(422, "Give a reason")
-    await db.lease_charges.update_one({"id": cid}, {"$set": {"status": "waived", "waived_reason": reason[:300], "waived_by": user["name"]}})
-    await audit(user, "bill_waived", "leases", c["lease_id"], {"bill": c["code"], "reason": reason})
+async def waive_charge(cid: str, body: ReasonIn, user=Depends(require("leases", "w"))):
+    """Lets the tenant off a bill, or off what is left of it."""
+    c = await charge_or_404(cid, user)
+    r = await db.lease_charges.update_one({"id": cid, "status": {"$in": list(OPEN)}}, {"$set": {
+        "status": "waived", "waived_amount": round(c["amount"] - (c.get("paid") or 0), 2), "waived_reason": body.reason,
+        "waived_by": user["name"], "waived_at": now_iso()}})
+    if not r.modified_count:
+        raise HTTPException(422, "This bill is already settled")
+    await audit(user, "bill_waived", "leases", c["lease_id"], {"bill": c["code"], "reason": body.reason})
+    await notify(await tenant_user_ids(c), f"Bill waived: {c['label']}", "Nothing more to pay on this bill.", "/tenant/bills", dedupe=f"waived:{cid}")
     return {"ok": True}
 
 
 @router.delete("/charges/{cid}")
 async def delete_charge(cid: str, user=Depends(require("leases", "w"))):
-    c = await get_charge_or_404(cid, user)
-    if c.get("paid"):
-        raise HTTPException(422, "A bill with payments cannot be deleted")
+    c = await charge_or_404(cid, user)
+    if c.get("paid") or await db.charge_payments.find_one({"charge_id": cid}, {"_id": 0, "id": 1}):
+        raise HTTPException(422, "A bill with payments cannot be deleted. Waive what is left instead.")
     await db.lease_charges.delete_one({"id": cid})
+    await db.payment_notices.update_many({"charge_id": cid, "status": "pending"}, {"$set": {
+        "status": "rejected", "reason": "This bill was removed", "handled_by": user["name"], "handled_at": now_iso()}})
     await audit(user, "bill_deleted", "leases", c["lease_id"], {"bill": c["code"]})
     return {"ok": True}
 
@@ -133,68 +147,85 @@ async def staff_bill_receipt(pid: str, user=Depends(require("leases", "r"))):
     p = await db.charge_payments.find_one({"id": pid}, {"_id": 0})
     if not p or not p.get("receipt_no"):
         raise HTTPException(404, "Receipt not found")
-    await get_lease_or_404(p["lease_id"], user)
+    await lease_or_404(p["lease_id"], user)
     return Response(await bill_receipt_pdf_bytes(p), media_type="application/pdf",
                     headers={"Content-Disposition": f"inline; filename={p['receipt_no']}.pdf"})
 
 
 @router.get("/charges/{cid}/payments")
 async def charge_payments(cid: str, user=Depends(require("leases", "r"))):
-    await get_charge_or_404(cid, user)
+    await charge_or_404(cid, user)
     return await db.charge_payments.find({"charge_id": cid}, {"_id": 0}).sort("date", -1).to_list(100)
 
 
+# ---------------- Payments tenants say they made ----------------
 @router.get("/payment-notices")
-async def list_notices(status: str = "pending", user=Depends(require("leases", "r"))):
-    lids = [ls["id"] for ls in await db.leases.find(scope(user, "leases"), {"_id": 0, "id": 1}).to_list(5000)]
-    return await db.payment_notices.find({"lease_id": {"$in": lids}, **({"status": status} if status != "all" else {})},
-                                         {"_id": 0}).sort("created_at", -1).to_list(500)
+async def list_notices(status: str = "pending", page: Page = Depends(paging), user=Depends(require("leases", "r"))):
+    f = await bills_filter(user)
+    if status != "all":
+        f["status"] = status
+    return await find_page("payment_notices", f, page)
+
+
+def _parts(n):
+    """What a notice covers. Notices from before parts were kept cover one month or one bill."""
+    return n.get("parts") or [{"kind": n["kind"], "period": n.get("period"), "charge_id": n.get("charge_id"), "amount": n["amount"]}]
 
 
 @router.post("/payment-notices/{nid}/confirm")
-async def confirm_notice(nid: str, body: dict, user=Depends(require("leases", "w"))):
-    """Checks the money arrived, then records it exactly as if staff had entered the payment."""
-    n = await get_notice_or_404(nid, user)
-    amount = float(body.get("amount") or n["amount"])
-    date = body.get("date") or n["date"]
-    if n["kind"] == "rent":
-        rec = await record_rent(n["lease_id"], RentIn(period=n["period"], amount=amount, method=n["method"],
-                                                     reference=n.get("reference"), date=date,
-                                                     idempotency_key=f"notice-{nid}"), user)
-        ref = {"rent_payment_id": rec["id"], "receipt_no": rec["receipt_no"]}
-    else:
-        c = await db.lease_charges.find_one({"id": n["charge_id"]}, {"_id": 0})
-        if not c:
-            raise HTTPException(404, "Bill not found")
-        p, _ = await apply_charge_payment(c, {"amount": amount, "date": date, "method": n["method"], "reference": n.get("reference"),
-                                              "idempotency_key": f"notice-{nid}"}, user, source="tenant_notice")
-        ref = {"charge_payment_id": p["id"], "receipt_no": p.get("receipt_no")}
-    await db.payment_notices.update_one({"id": nid}, {"$set": {"status": "confirmed", "handled_by": user["name"], "handled_at": now_iso(), **ref}})
-    await notify([n["user_id"]], "Payment confirmed", f"{inr(amount)} · {n.get('label') or n['kind']}", "/tenant/rent" if n["kind"] == "rent" else "/tenant/bills",
+async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(require("leases", "w"))):
+    """The money has arrived: records it exactly as if staff had entered the payment, rent first and then the bills."""
+    n = await notice_or_404(nid, user)
+    lease = await lease_or_404(n["lease_id"], user)
+    amount, day, receipts = r2(body.amount or n["amount"]), body.date or n["date"], []
+    parts, bills = _parts(n), {}
+    for p in parts:
+        if p["kind"] == "charge":
+            c = await db.lease_charges.find_one({"id": p["charge_id"]}, {"_id": 0})
+            if not c or c["status"] not in OPEN:
+                raise HTTPException(422, f"{p.get('label') or 'A bill'} is no longer due. Reject this and record what the money was for.")
+            bills[c["id"]] = c
+    rent = [p for p in parts if p["kind"] == "rent"]
+    for_rent = amount if not bills else min(amount, r2(sum(p["amount"] for p in rent)))
+    if amount > for_rent + sum(c["amount"] - (c.get("paid") or 0) for c in bills.values()) + 0.001:
+        raise HTTPException(422, "That is more than what this notice was for. Record the rest as rent on the lease.")
+    if rent and for_rent > 0:
+        rows = await record_rent(lease, for_rent, n["method"], day, f"notice-{nid}", user, rent[0].get("period"), n.get("reference"), "tenant_notice")
+        receipts += [p["receipt_no"] for p in rows]
+    left = r2(amount - for_rent) if rent else amount
+    for c in bills.values():
+        part = min(left, r2(c["amount"] - (c.get("paid") or 0)))
+        if part > 0:
+            p, _ = await pay_bill(c, part, n["method"], day, f"notice-{nid}-{c['id']}", user, n.get("reference"), "tenant_notice")
+            receipts += [p["receipt_no"]] if p.get("receipt_no") else []
+            left = r2(left - part)
+    done = {"status": "confirmed", "confirmed_amount": amount, "receipt_no": ", ".join(receipts), "handled_by": user["name"], "handled_at": now_iso()}
+    await db.payment_notices.update_one({"id": nid}, {"$set": done})
+    await notify([n["user_id"]], "Payment confirmed", f"{inr(amount)} · {n.get('label') or n['kind']}", "/tenant/bills" if not rent else "/tenant/rent",
                  dedupe=f"notice:{nid}")
-    return {"ok": True, **ref}
+    return {"ok": True, "receipt_no": done["receipt_no"]}
 
 
 @router.post("/payment-notices/{nid}/reject")
-async def reject_notice(nid: str, body: dict, user=Depends(require("leases", "w"))):
-    n = await get_notice_or_404(nid, user)
-    reason = str(body.get("reason") or "").strip()
-    if len(reason) < 3:
-        raise HTTPException(422, "Tell the tenant why")
-    await db.payment_notices.update_one({"id": nid}, {"$set": {"status": "rejected", "reason": reason[:300], "handled_by": user["name"],
-                                                               "handled_at": now_iso()}})
-    await notify([n["user_id"]], "We could not match your payment", reason, "/tenant/rent", dedupe=f"notice:{nid}")
-    await audit(user, "payment_notice_rejected", "leases", n["lease_id"], {"reason": reason})
+async def reject_notice(nid: str, body: ReasonIn, user=Depends(require("leases", "w"))):
+    n = await notice_or_404(nid, user)
+    await db.payment_notices.update_one({"id": nid, "status": "pending"}, {"$set": {
+        "status": "rejected", "reason": body.reason, "handled_by": user["name"], "handled_at": now_iso()}})
+    await notify([n["user_id"]], "We could not match your payment", body.reason, "/tenant/bills" if n["kind"] == "charge" else "/tenant/rent",
+                 dedupe=f"notice:{nid}")
+    await audit(user, "payment_notice_rejected", "leases", n["lease_id"], {"reason": body.reason})
     return {"ok": True}
 
 
+# ---------------- Tenant login ----------------
 @router.post("/leases/{lid}/tenant-login")
-async def tenant_login(lid: str, body: dict, user=Depends(require("users", "w"))):
-    lease = await get_lease_or_404(lid, user)
+async def tenant_login(lid: str, body: LoginIn, user=Depends(require("leases", "w"))):
+    """Opens a tenant portal login for the person on this lease."""
+    lease = await lease_or_404(lid, user)
     if not lease.get("customer_id"):
         c = await link_customer("leases", lid, {"name": lease["tenant_name"], "phone": lease["tenant_phone"], "email": lease.get("tenant_email"),
                                                 "types": ["tenant"], "source": "lease", "branch_id": lease.get("branch_id")}, user)
         lease["customer_id"] = c and c["id"]
     if not lease.get("customer_id"):
         raise HTTPException(422, "Add the tenant's mobile number to the lease first")
-    return await create_customer_login("tenant", lease["customer_id"], body.get("email") or lease.get("tenant_email"), user)
+    return await create_customer_login("tenant", lease["customer_id"], body.email or lease.get("tenant_email"), user)

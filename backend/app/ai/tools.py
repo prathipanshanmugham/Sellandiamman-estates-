@@ -444,7 +444,7 @@ async def t_action(ctx: Ctx, a):
 
 def _report_list(ctx):
     out = []
-    for k, (coll, module, cols) in REPORTS.items():
+    for k, (_, module, cols) in REPORTS.items():
         if ctx.can(module) and (ctx.can(module, "e") or ctx.can("reports", "e")):
             out.append({"report": k, "columns": cols})
     return out

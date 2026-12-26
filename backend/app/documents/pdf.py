@@ -198,7 +198,7 @@ def make_brochure(p, company, url, image_path=None, facts=(), price_text=""):
     if rows:
         half = (len(rows) + 1) // 2
         left, right = rows[:half], rows[half:] + [["", ""]] * (half - len(rows[half:]))
-        grid = [[a[0], a[1], b[0], b[1]] for a, b in zip(left, right)]
+        grid = [[a[0], a[1], b[0], b[1]] for a, b in zip(left, right, strict=True)]
         t = Table(grid, colWidths=[30 * mm, 57 * mm, 30 * mm, 57 * mm])
         t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 8.8), ("TEXTCOLOR", (0, 0), (0, -1), MUTED),
                                ("TEXTCOLOR", (2, 0), (2, -1), MUTED), ("LINEBELOW", (0, 0), (-1, -1), 0.25, RULE),

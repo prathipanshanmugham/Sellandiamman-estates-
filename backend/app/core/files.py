@@ -1,4 +1,4 @@
-"""Uploads (checked by content, not just by name) and short-lived links to private files."""
+"""Uploads (checked by content, not just by name; photos lose their hidden data) and short-lived links to private files."""
 import asyncio
 import re
 from datetime import timedelta
@@ -9,6 +9,7 @@ from fastapi import HTTPException, UploadFile
 from app.core.clock import now
 from app.core.config import JWT_ALG, JWT_SECRET, UPLOAD_DIR
 from app.core.ids import new_id
+from app.core.images import clean_photo
 
 LINK_MINUTES = 5
 
@@ -32,6 +33,8 @@ async def save_upload(file: UploadFile, allowed=DOC_TYPES, max_bytes=10 * 1024 *
         raise HTTPException(422, f"File too large (max {max_bytes // (1024 * 1024)} MB)")
     if not data or not any(data.startswith(m) for m in MAGIC[ctype]):
         raise HTTPException(422, "File content does not match its type")
+    if ctype in IMAGE_TYPES:
+        data = await clean_photo(data, ctype)
     stored = new_id()
     await asyncio.to_thread((UPLOAD_DIR / stored).write_bytes, data)
     return {"stored_name": stored, "size": len(data), "content_type": ctype,
