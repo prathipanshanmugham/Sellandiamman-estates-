@@ -10,8 +10,7 @@ from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.services.ledger import post_ledger, reverse_for
 
 ACTIVE = ("open", "assigned", "in_progress")
@@ -112,7 +111,7 @@ async def _complete(wo, data, cost, done_on, note, user):
     upd = {**data, "status": "completed", "actual_cost": cost, "completed_on": day, "completed_at": now_iso(), "updated_at": now_iso()}
     lease = await _tenant_lease(wo["property_id"]) if wo["charge_to"] == "tenant" and cost > 0 else None
     r = await db.work_orders.update_one({"id": wo["id"], "status": {"$in": list(ACTIVE)}},
-                                        {"$set": upd, "$push": {"history": event(user, note or f"Finished, cost {inr(cost)}")}})
+                                        {"$set": upd, "$push": {"history": event(user, note or f"Finished, cost {rupees(cost)}")}})
     if not r.modified_count:
         raise HTTPException(409, "This job was already finished")
     if cost > 0:
@@ -138,7 +137,7 @@ async def _bill_tenant(wo, lease, cost, day, user):
          "reading_curr": None, "rate": None, "fixed": 0, "due_date": day, "mode": "collect", "payee": "company", "notes": wo["code"], "units": None,
          "amount": cost, "paid": 0.0, "status": "due", "work_order_id": wo["id"], "created_by": user["id"], "created_at": now_iso()}
     await db.lease_charges.insert_one(dict(c))
-    await notify(await tenant_user_ids(lease), f"New bill: {c['label']}", inr(cost), "/tenant/bills", dedupe=f"bill:{c['id']}")
+    await notify(await tenant_user_ids(lease), f"New bill: {c['label']}", rupees(cost), "/tenant/bills", dedupe=f"bill:{c['id']}")
     return c["id"]
 
 

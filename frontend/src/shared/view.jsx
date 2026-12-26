@@ -41,7 +41,7 @@ export function PageHeader({ title, sub, back, children }) {
         <h1 className="break-words font-heading text-xl font-semibold text-slate-900 sm:text-2xl" data-testid="page-title">{title}</h1>
         {sub && <div className="mt-1 text-[13px] leading-snug text-slate-500 sm:text-sm">{sub}</div>}
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden sm:mt-0 [&>.btn-dark]:max-sm:order-first">{children}</div>
+      <div className="acts mt-3 flex flex-wrap items-center gap-2 empty:hidden sm:mt-0 [&>.btn-dark]:max-sm:order-first">{children}</div>
     </div>
   );
 }
@@ -152,18 +152,29 @@ export function SearchBox({ value, onChange, placeholder = "Search", testid = "s
     </div>
   );
 }
+// The chosen one of a row that scrolls sideways is brought into view.
+function useInView(value) {
+  const row = useRef(null);
+  useEffect(() => {
+    const on = row.current?.querySelector('[aria-selected="true"]');
+    if (on) row.current.scrollLeft = on.offsetLeft - (row.current.clientWidth - on.offsetWidth) / 2;
+  }, [value]);
+  return row;
+}
 /** One of a few: [["", "All", 12], ["open", "Open", 4]]. The number is left out when it is not known. */
 export function Chips({ value, onChange, items, testid, className = "" }) {
+  const row = useInView(value);
   return (
-    <div className={`chip-row mb-3 flex flex-wrap gap-1.5 ${className}`} role="tablist" data-testid={testid}>
+    <div ref={row} className={`chip-row relative mb-3 flex flex-wrap gap-1.5 ${className}`} role="tablist" data-testid={testid}>
       {items.filter(Boolean).map(([v, text, n]) => <button key={v} type="button" role="tab" aria-selected={value === v} className={`chip ${value === v ? "chip-on" : ""}`} onClick={() => onChange(v)} data-testid={testid && `${testid}-${v || "all"}`}>{text}{n != null && <span className={`tabular ${value === v ? "text-slate-300" : "text-slate-500"}`}>{num(n)}</span>}</button>)}
     </div>
   );
 }
 /** Tabs of a page, with a line under the open one. */
 export function Tabs({ value, onChange, items, testid = "tabs" }) {
+  const row = useInView(value);
   return (
-    <div className="chip-row mb-4 flex gap-1 border-b border-slate-200" role="tablist" data-testid={testid}>
+    <div ref={row} className="chip-row relative mb-4 flex gap-1 overflow-y-hidden border-b border-slate-200" role="tablist" data-testid={testid}>
       {items.filter(Boolean).map(([v, text, n]) => <button key={v} type="button" role="tab" aria-selected={value === v} className={`-mb-px min-h-10 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${value === v ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-900"}`} onClick={() => onChange(v)} data-testid={`${testid}-${v}`}>{text}{n ? <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 text-xs text-slate-700">{num(n)}</span> : null}</button>)}
     </div>
   );

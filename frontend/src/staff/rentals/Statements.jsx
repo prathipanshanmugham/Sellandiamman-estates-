@@ -32,7 +32,7 @@ function ToSettle({ month, setMonth, onDone, may }) {
   };
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-3"><MonthBox value={month} onChange={setMonth} />{rows.length > 0 && may && <Do className="btn-dark" disabled={!chosen.length} onClick={settle} data-testid="settle-all-btn">Settle {chosen.length === rows.length ? `all ${rows.length}` : chosen.length}</Do>}</div>
+      <div className="mb-4 flex flex-wrap items-center gap-3"><MonthBox value={month} onChange={setMonth} />{rows.length > 0 && may && <Do className="btn-dark" disabled={!chosen.length} onClick={settle} data-testid="settle-all-btn">Settle {plural(chosen.length, "owner")}</Do>}</div>
       <Load of={g}>{(d) => <>
         {rows.length > 0 && <Kpis cols="grid-cols-2 sm:grid-cols-3"><Kpi title="To pay the owners" value={inr(d.net_payable)} /><Kpi title="Our fees" value={inr(d.management_fee)} /><Kpi title="Owners" value={rows.length} /></Kpis>}
         <DataTable rows={rows} testid="waiting-table" empty={`Nothing is waiting up to the end of ${fmtMonth(month)}.`} onRow={setSeen} columns={[

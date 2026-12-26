@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { patch, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { Fields, FormDialog, useWindow } from "../../shared/form";
-import { addDays, fmtDate, fmtDateTime, fmtDay, inr, options, phoneText, plural, today } from "../../shared/format";
+import { addDays, fmtDate, fmtDateTime, fmtDay, inr, label, options, phoneText, plural, today } from "../../shared/format";
 import { useDebounced, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Do, Facts, History, Load, Modal, More } from "../../shared/view";
@@ -70,7 +70,7 @@ export function Booking({ id, onClose, onChange }) {
   const again = async () => { await g.reload(); onChange(); };
   const move = (status, said, more = {}) => act(async () => { await patch(`/bookings/${id}/status`, { status, ...more }); await again(); }, said);
   return (
-    <Modal open onClose={onClose} title={g.data ? known(g.data.guest_name) || `Guest through ${g.data.platform === "booking_com" ? "Booking.com" : g.data.platform}` : "Booking"} note={g.data && `${g.data.code} · ${g.data.property_title}`} wide>
+    <Modal open onClose={onClose} title={g.data ? known(g.data.guest_name) || `Guest through ${label(g.data.platform)}` : "Booking"} note={g.data && `${g.data.code} · ${g.data.property_title}`} wide>
       <Load of={g} what="This booking" compact>{(b) => {
         const own = !b.channel_id;
         const over = ["cancelled", "declined"].includes(b.status);

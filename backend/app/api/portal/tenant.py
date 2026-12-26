@@ -17,7 +17,7 @@ from app.core.notify import notify, notify_roles
 from app.core.settings import get_settings_cached
 from app.core.text import DATE, MONTH
 from app.documents.receipts import bill_receipt_pdf_bytes, rent_receipt_pdf_bytes
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import allocate, balance_of, period_text, rent_position
 from app.domain.tickets import ACTIVE as OPEN_REQUESTS
 from app.services.bills import OPEN, charge_view
@@ -226,7 +226,7 @@ async def payment_notice(lease_id: str, body: NoticeIn, user=Depends(tenant_user
         await db.payment_notices.insert_one(dict(n))
     except DuplicateKeyError:
         raise HTTPException(409, "We already have this payment")
-    title, link = f"Payment to check: {ls['tenant_name']}, Rs. {body.amount:,.0f} ({label})", f"/erp/collections?tab=check&notice={n['id']}"
+    title, link = f"Payment to check: {ls['tenant_name']}, {rupees(body.amount)} ({label})", f"/erp/collections?tab=check&notice={n['id']}"
     await notify([ls.get("manager_id")], title, f"{ls['code']} · {body.method.replace('_', ' ')} {body.reference or ''}", link, dedupe=f"pn:{n['id']}")
     await notify_roles(["accountant"], title, ls["code"], link, dedupe=f"pn:{n['id']}", branch_id=ls.get("branch_id"))
     await audit(user, "payment_notice", "leases", lease_id, {"amount": body.amount, "kind": body.kind})

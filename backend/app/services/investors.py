@@ -2,13 +2,13 @@
 from fastapi import HTTPException
 
 from app.core.audit import audit
-from app.core.clock import now_iso, today_str
+from app.core.clock import now_iso, say_day, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.settings import get_settings
 from app.documents.pdf import inr, make_pdf
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.returns import fy_start, holding_values, month_ends, split_pro_rata, worth, xirr
 from app.services.ledger import post_ledger, reverse_for
 
@@ -130,7 +130,7 @@ async def distribute(p, day, kind, amount, tds_pct, period, reference, user):
     for d in rows:
         net[d["investor_id"]] = net.get(d["investor_id"], 0) + d["net"]
     async for u in db.users.find({"role": "investor", "investor_id": {"$in": list(net)}, "active": True}, {"_id": 0, "id": 1, "investor_id": 1}):
-        await notify([u["id"]], f"Payout from {p['name']}", f"{inr(net[u['investor_id']])} ({period or day})", "/investor/payouts", dedupe=f"dist:{batch}")
+        await notify([u["id"]], f"Payout from {p['name']}", f"{rupees(net[u['investor_id']])} ({period or say_day(day)})", "/investor/payouts", dedupe=f"dist:{batch}")
     await audit(user, "distribution_posted", "investors", p["id"], {"amount": amount, "investors": len(net), "kind": kind})
     return batch, rows
 

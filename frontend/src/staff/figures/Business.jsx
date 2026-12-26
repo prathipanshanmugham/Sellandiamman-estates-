@@ -2,7 +2,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { fmtMonth, inr, inrShort, label, num, plural } from "../../shared/format";
 import { useFilters, useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { DataTable, Filters, Kpi, Kpis, Load, PageHeader, Section } from "../../shared/view";
+import { DataTable, Kpi, Kpis, Load, PageHeader, Section } from "../../shared/view";
 import { INVOICE_FOR, STAGES } from "../parts/choices";
 import { Period, startOf } from "./period";
 
@@ -21,7 +21,7 @@ export default function Business() {
   return (
     <div data-testid="dashboard">
       <PageHeader title="Business figures" sub="What you see depends on your role and branch." />
-      <Filters><Period frm={f.frm} to={f.to} onChange={set} /></Filters>
+      <Period frm={f.frm} to={f.to} onChange={set} />
       <Load of={g}>{({ leads, site_visits: visits, deals, finance: m, pm, shortstay: ss, customers, investors, staff }) => (
         <div className={`space-y-4 sm:space-y-6 ${g.stale ? "opacity-50" : ""}`}>
           {m && <Section title="Money" note="Only our own income. Prices of homes, owners' rent, deposits and what guests pay are not in it." testid="revenue-section">

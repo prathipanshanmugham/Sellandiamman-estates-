@@ -15,8 +15,7 @@ from app.core.notify import notify
 from app.core.once import only_once
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, contains, normalize_phone, same_text
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.returns import fy_start, holding_values, xirr
 from app.services import investors as S
 from app.services.customers import link_customer
@@ -283,7 +282,7 @@ async def add_investment(body: InvestmentIn, user=Depends(require("investors", "
     if p["status"] in ("exiting", "exited"):
         raise HTTPException(422, "This project is no longer taking money")
     if body.amount < (p.get("min_ticket") or 0):
-        raise HTTPException(422, f"The minimum for this project is {inr(p['min_ticket'])}")
+        raise HTTPException(422, f"The minimum for this project is {rupees(p['min_ticket'])}")
     if body.date > today_str():
         raise HTTPException(422, "Record money when it has been received")
     already = "A payment with this reference is already recorded"

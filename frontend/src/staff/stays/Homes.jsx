@@ -72,9 +72,9 @@ export default function Homes({ w, onChange }) {
             <section key={u.id} className="panel" data-testid={`unit-${u.code}`}>
               <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 sm:p-4">
                 <img src={photo(u.images?.[0], 480)} alt="" className="h-14 w-20 rounded-sm object-cover" loading="lazy" />
-                <div className="min-w-0 flex-1"><p className="font-heading font-semibold"><Link className="hover:underline" to={`/erp/properties/${u.id}`}>{u.title}</Link></p><p className="text-xs text-slate-500">{u.locality} · {inr(u.pricing.base_rate)} a night · next 30 days {u.occupancy_30d}% full{u.next_booking ? ` · next guest ${fmtDate(u.next_booking.check_in)}` : ""}</p>
+                <div className="min-w-0 flex-1 basis-40"><p className="font-heading font-semibold"><Link className="hover:underline" to={`/erp/properties/${u.id}`}>{u.title}</Link></p><p className="text-xs text-slate-500">{u.locality} · {inr(u.pricing.base_rate)} a night · next 30 days {u.occupancy_30d}% full{u.next_booking ? ` · next guest ${fmtDate(u.next_booking.check_in)}` : ""}</p>
                   {(u.needs_details > 0 || u.conflicts > 0) && <p className="mt-1 flex flex-wrap gap-1.5">{u.conflicts > 0 && <Badge v="x" tone="red" text={`${u.conflicts} sold twice`} />}{u.needs_details > 0 && <Badge v="x" tone="amber" text={`${u.needs_details} without details`} />}</p>}</div>
-                <button type="button" className="btn-line btn-sm" onClick={() => setPriced(u)} data-testid={`prices-${u.code}`}>Prices</button>{w && more.length > 0 && <button type="button" className="btn-line btn-sm" onClick={() => win.open("add", { u, more })} data-testid={`add-platform-${u.code}`}>Add a platform</button>}
+                <div className="flex w-full gap-2 sm:w-auto"><button type="button" className="btn-line btn-sm" onClick={() => setPriced(u)} data-testid={`prices-${u.code}`}>Prices</button>{w && more.length > 0 && <button type="button" className="btn-line btn-sm" onClick={() => win.open("add", { u, more })} data-testid={`add-platform-${u.code}`}>Add a platform</button>}</div>
               </div>
               {!mine.length && <p className="px-4 py-3 text-sm text-slate-500">On no platform yet.</p>}
               <ul className="divide-y divide-slate-100 px-3 sm:px-4">{mine.map((c) => (

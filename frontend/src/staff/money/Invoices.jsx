@@ -69,7 +69,7 @@ function NewInvoice({ onClose, onDone }) {
           <button type="button" className="btn-line btn-sm mt-2" onClick={() => f.set("lines", [...v.lines, { description: "", qty: 1, rate: "" }])}><Plus size={14} />Another line</button></div>
         <Fields values={v} set={set} fields={[{ name: "notes", label: "Note on the invoice", type: "textarea", rows: 2, max: 2000 }]} />
         <p className="text-sm">Together <b className="tabular">{inr(sum)}</b>. GST is added when it is switched on in Settings.</p><FormError error={f.error} />
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:justify-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy || !(sum > 0)} data-testid="form-submit-btn">{f.busy ? "Saving…" : "Make the invoice"}</button></div>
+        <div className="form-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy || !(sum > 0)} data-testid="form-submit-btn">{f.busy ? "Saving…" : "Make the invoice"}</button></div>
       </form>
     </Modal>
   );

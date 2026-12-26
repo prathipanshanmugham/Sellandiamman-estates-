@@ -11,12 +11,12 @@ from app.core.clock import add_month, month_end
 from app.domain.money import r2
 
 LEDGERS = {
-    "company": "Company income & expenses",
-    "owner_funds": "Client / owner funds held",
-    "deposits": "Tenant deposits (liability)",
-    "commission_payable": "Commissions payable",
-    "shortstay_owner": "Short-stay owner settlements",
-    "investor_funds": "Investor capital & payouts",
+    "company": "Our own money",
+    "owner_funds": "Owners' money",
+    "deposits": "Tenants' deposits",
+    "commission_payable": "Commission we owe",
+    "shortstay_owner": "Owners' part of stays",
+    "investor_funds": "Investors' money",
 }
 BILL_KINDS = {"electricity": "Electricity (EB)", "water": "Water", "maintenance": "Maintenance / association",
               "gas": "Gas", "internet": "Internet / DTH", "parking": "Parking", "cleaning": "Cleaning service",

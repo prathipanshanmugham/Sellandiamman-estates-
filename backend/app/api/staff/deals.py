@@ -16,7 +16,7 @@ from app.core.settings import get_settings
 from app.core.text import DATE, contains, given, normalize_phone
 from app.documents.pdf import inr, make_pdf
 from app.domain.commission import calc_commission
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.services import deals as D
 from app.services.approvals import ask_approval
 from app.services.invoices import create_invoice_doc
@@ -184,9 +184,9 @@ async def update_deal(did: str, body: DealPatch, user=Depends(require("deals", "
 async def add_offer(did: str, body: OfferIn, user=Depends(require("deals", "w"))):
     d = _open(await _deal(did, user))
     o = {"id": new_id(), **body.model_dump(), "amount": r2(body.amount), "status": "pending", "by": user["name"], "at": now_iso()}
-    await db.deals.update_one({"id": did}, {"$push": {"offers": o, "history": D.event(user, f"Offer {inr(o['amount'])} by {body.party}")}})
+    await db.deals.update_one({"id": did}, {"$push": {"offers": o, "history": D.event(user, f"Offer {rupees(o['amount'])} by {body.party}")}})
     if d.get("lead_id"):
-        await add_activity(d["lead_id"], "offer", f"Offer of {inr(o['amount'])} recorded on {d['code']}", user)
+        await add_activity(d["lead_id"], "offer", f"Offer of {rupees(o['amount'])} recorded on {d['code']}", user)
     return o
 
 
@@ -202,7 +202,7 @@ async def offer_status(did: str, oid: str, body: OfferStatus, user=Depends(requi
     if offer["status"] == "accepted":
         raise HTTPException(422, "This offer is accepted. Accept another one, or put the deal back to negotiation first.")
     await db.deals.update_one({"id": did, "offers.id": oid}, {
-        "$set": {"offers.$.status": body.status}, "$push": {"history": D.event(user, f"Offer of {inr(offer['amount'])} by {offer['party']} {body.status}")}})
+        "$set": {"offers.$.status": body.status}, "$push": {"history": D.event(user, f"Offer of {rupees(offer['amount'])} by {offer['party']} {body.status}")}})
     return {"ok": True}
 
 
@@ -220,7 +220,7 @@ async def set_commission(did: str, body: CommissionIn, user=Depends(require("dea
         raise HTTPException(422, str(e))
     needs = d.get("commission") and ((await get_settings()).get("approvals") or {}).get("commission_change", True)
     if needs and not can(user, "deals", "a"):
-        return await ask_approval("commission_change", "deal", did, f"{d['code']}: commission → {inr(calc['gross'])}", payload, user, body.reason)
+        return await ask_approval("commission_change", "deal", did, f"{d['code']}: commission → {rupees(calc['gross'])}", payload, user, body.reason)
     return {"approval_required": False, "commission": await D.apply_commission(d, payload, user)}
 
 

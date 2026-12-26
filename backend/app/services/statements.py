@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from app.core.access import branch_filter
 from app.core.audit import audit
-from app.core.clock import add_month, month_end, now_iso, today_str
+from app.core.clock import add_month, month_end, now_iso, say_days, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
@@ -74,7 +74,7 @@ async def waiting_by_owner(oids, upto):
         add(e["owner_id"], _line("expense", e, e["date"], e.get("description") or e["category"],
                                  e["amount"] + (e.get("gst_amount") or 0), props.get(e.get("property_id"))))
     for b in stays:
-        add(b["owner_id"], _line("stay", b, b["settled_on"], f"Stay {b['code']}, {b['check_in']} to {b['check_out']}", b["owner_payout"], props.get(b["property_id"]),
+        add(b["owner_id"], _line("stay", b, b["settled_on"], f"Stay {b['code']}, {say_days(b['check_in'], b['check_out'])}", b["owner_payout"], props.get(b["property_id"]),
                                  gross=b.get("gross"), platform=b.get("platform")))
     return {oid: sorted(rows, key=lambda x: (x["date"], x["kind"])) for oid, rows in out.items()}
 

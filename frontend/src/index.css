@@ -42,15 +42,19 @@
 @layer components {
   .container-x { @apply mx-auto w-full max-w-7xl px-4 sm:px-8; }
   .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.18em] text-slate-500; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-sm px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn { @apply inline-flex items-center justify-center gap-2 min-h-[2.375rem] rounded-sm px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-dark { @apply btn bg-slate-900 text-white hover:bg-slate-700; }
   .btn-line { @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-50; }
   .btn-ghost { @apply btn text-slate-700 hover:bg-slate-100; }
   .btn-danger { @apply btn bg-red-800 text-white hover:bg-red-700; }
-  .btn-sm { @apply px-3 py-1.5 text-xs; }
-  .inp { @apply w-full rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900 disabled:bg-slate-50; }
+  .btn-sm { @apply min-h-0 px-3 py-1.5 text-xs; }
+  /* the buttons beside a page title are all the same size */
+  .acts > a, .acts > button { @apply min-h-[2.375rem] px-3.5 py-2 text-[13px]; }
+  .inp { @apply min-h-[42px] w-full rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900 disabled:bg-slate-50 sm:min-h-[2.375rem]; }
   .lbl { @apply mb-1 block text-[13px] font-medium text-slate-700; }
   .hint { @apply mt-1 text-xs leading-snug text-slate-500; }
+  /* the buttons at the end of a form in a window stay in sight */
+  .form-end { @apply sticky -bottom-4 z-[1] -mx-4 -mb-4 grid grid-cols-2 gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:flex sm:justify-end sm:px-6; }
   .panel { @apply rounded-sm border border-slate-200 bg-white; }
   .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-500; }
   .chip-on { @apply border-slate-900 bg-slate-900 text-white hover:border-slate-900; }
@@ -87,7 +91,7 @@
   .tbl-cards td[data-m="wide"] { grid-column: 1 / -1; }
   .tbl-cards td[data-m="top"]::before, .tbl-cards td[data-m="badge"]::before, .tbl-cards td[data-m="title"]::before { content: none; }
   .tbl-cards td[data-m="hide"] { display: none; }
-  .tbl-cards td[data-m="title"] .text-xs, .tbl-cards td[data-m="title"] .block { font-weight: 400; }
+  .tbl-cards td[data-m="title"] .text-xs, .tbl-cards td[data-m="title"] span.block { font-weight: 400; }
   .tbl-cards td.empty-cell { grid-column: 1 / -1; text-align: center; }
   .tbl-cards td.empty-cell::before { content: none; }
   .tbl-cards tr:has(> td.empty-cell) { display: block; }
@@ -117,8 +121,9 @@
 .chip-row::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-/* Phones: everything you tap is at least 36 px high */
+/* Phones: everything you tap is at least 36 px high, and a button is as high as the field beside it */
 @media (max-width: 639px) {
+  .btn:not(.btn-sm), .btn-dark:not(.btn-sm), .btn-line:not(.btn-sm), .btn-danger:not(.btn-sm) { min-height: 42px; }
   .btn-sm, .chip { min-height: 36px; }
   .btn-sm:has(> svg:only-child) { min-width: 36px; }
   .tap { display: inline-flex; align-items: center; min-height: 36px; }

@@ -4,10 +4,10 @@ import asyncio
 from datetime import timedelta
 
 from app.core.access import branch_filter, can, is_scoped, scope
-from app.core.clock import add_month, ist_day, ist_now_str, now_iso, today_ist, today_str
+from app.core.clock import add_month, ist_day, ist_now_str, now_iso, say_days, today_ist, today_str
 from app.core.db import db
-from app.documents.pdf import inr
 from app.domain.leads import OPEN_STAGES
+from app.domain.money import rupees
 from app.domain.rent import rent_position
 from app.domain.tickets import ACTIVE as OPEN_TICKETS
 from app.services.approvals import KINDS
@@ -54,19 +54,19 @@ def _entries(user):
     if edit("leases") or edit("finance"):
         branch = scope(user, "leases") if see("leases") else bf
         add("payments_to_check", "Payments tenants say they made", True, "/erp/collections?tab=check", "payment_notices", {**bf, "status": "pending"}, ("created_at", 1),
-            ("id", "tenant_name", "amount", "reference", "date"), lambda x: {"title": f"{x.get('tenant_name') or 'Tenant'} · {inr(x['amount'])}", "sub": x.get("reference") or "",
+            ("id", "tenant_name", "amount", "reference", "date"), lambda x: {"title": f"{x.get('tenant_name') or 'Tenant'} · {rupees(x['amount'])}", "sub": x.get("reference") or "",
                                                                          "when": x.get("date"), "link": f"/erp/collections?tab=check&notice={x['id']}"})
         add("rent_late", "Tenants behind with rent", True, "/erp/collections?tab=rent", "leases", {**branch, "unpaid_from": {"$ne": None, "$lt": today}}, ("unpaid_from", 1),
             ("id", "tenant_name", "property_title", "schedule", "unpaid_from"),
-            lambda x: {"title": f"{x['tenant_name']} · {inr(rent_position(x['schedule'], today)['arrears'])}", "sub": x["property_title"], "when": x["unpaid_from"], "link": f"/erp/leases/{x['id']}"})
+            lambda x: {"title": f"{x['tenant_name']} · {rupees(rent_position(x['schedule'], today)['arrears'])}", "sub": x["property_title"], "when": x["unpaid_from"], "link": f"/erp/leases/{x['id']}"})
         add("bills_late", "Bills past their date", False, "/erp/collections?tab=bills&status=overdue", "lease_charges", {**bf, "status": {"$in": OPEN_BILLS}, "due_date": {"$lt": today}},
             ("due_date", 1), ("lease_id", "label", "tenant_name", "amount", "paid", "due_date"),
-            lambda x: {"title": f"{x['tenant_name']} · {inr(x['amount'] - (x.get('paid') or 0))}", "sub": x["label"], "when": x["due_date"], "link": f"/erp/leases/{x['lease_id']}"})
+            lambda x: {"title": f"{x['tenant_name']} · {rupees(x['amount'] - (x.get('paid') or 0))}", "sub": x["label"], "when": x["due_date"], "link": f"/erp/leases/{x['lease_id']}"})
     if edit("leases"):
         add("leases_ending", "Leases ending within 60 days", False, "/erp/leases?status=ending", "leases", {**scope(user, "leases"), "status": "active", "end_date": {"$lte": _in(60)}},
             ("end_date", 1), ("id", "tenant_name", "property_title", "end_date"), lambda x: {"title": x["tenant_name"], "sub": x["property_title"], "when": x["end_date"], "link": f"/erp/leases/{x['id']}"})
         add("statements_to_pay", "Owners to pay", True, "/erp/statements?tab=to-pay", "owner_statements", {**seen_by(user), "payout_status": "pending_manual_transfer"}, ("month", 1),
-            ("id", "owner_name", "month", "net_payable"), lambda x: {"title": f"{x['owner_name']} · {inr(x['net_payable'])}", "sub": "Statement ready", "when": x["month"], "link": "/erp/statements?tab=to-pay"})
+            ("id", "owner_name", "month", "net_payable"), lambda x: {"title": f"{x['owner_name']} · {rupees(x['net_payable'])}", "sub": "Statement ready", "when": x["month"], "link": "/erp/statements?tab=to-pay"})
     if edit("maintenance"):
         mine, at = scope(user, "maintenance"), now_iso()
         ticket = lambda x: {"title": x["title"], "sub": f"{x['code']} · {x.get('property_title') or (x.get('raised_by') or {}).get('name') or ''}", "when": ist_day(x["created_at"]), "link": f"/erp/tickets/{x['id']}"}  # noqa: E731
@@ -80,7 +80,7 @@ def _entries(user):
             {**mine, "status": {"$in": ["open", "assigned", "in_progress"]}, "due_date": {"$ne": None, "$lt": today}}, ("due_date", 1), ("id", "code", "title", "property_title", "due_date"),
             lambda x: {"title": x["title"], "sub": f"{x['code']} · {x.get('property_title') or ''}", "when": x["due_date"], "link": f"/erp/maintenance?open={x['id']}"})
     if edit("shortstay"):
-        stay = lambda x: {"title": x["guest_name"], "sub": f"{x['property_title']} · {x['check_in']} to {x['check_out']}", "when": x["check_in"], "link": f"/erp/short-stay?booking={x['id']}"}  # noqa: E731
+        stay = lambda x: {"title": x["guest_name"], "sub": f"{x['property_title']} · {say_days(x['check_in'], x['check_out'])}", "when": x["check_in"], "link": f"/erp/short-stay?booking={x['id']}"}  # noqa: E731
         fields = ("id", "guest_name", "property_title", "check_in", "check_out")
         for key, title, urgent, f in (
                 ("stay_requests", "Stay requests to answer", True, {"status": "requested"}), ("stay_conflicts", "Double bookings", True, {"status": "conflict"}),
@@ -105,7 +105,7 @@ def _entries(user):
     if see("finance"):
         add("invoices_late", "Invoices past their date", True, "/erp/finance?status=overdue", "invoices", {**scope(user, "finance"), "status": {"$in": OPEN_INVOICES}, "due_date": {"$lt": today}},
             ("due_date", 1), ("id", "number", "customer_name", "total", "paid", "credited", "due_date"),
-            lambda x: {"title": f"{x['customer_name']} · {inr(x['total'] - x['paid'] - (x.get('credited') or 0))}", "sub": x["number"], "when": x["due_date"], "link": f"/erp/finance?open={x['id']}"})
+            lambda x: {"title": f"{x['customer_name']} · {rupees(x['total'] - x['paid'] - (x.get('credited') or 0))}", "sub": x["number"], "when": x["due_date"], "link": f"/erp/finance?open={x['id']}"})
     if see("tasks"):
         add("tasks", "My tasks due", True, "/erp/tasks", "tasks", {"assigned_to": user["id"], "status": {"$ne": "done"}, "due_date": {"$ne": None, "$lte": today}}, ("due_date", 1), ("title", "due_date", "id"),
             lambda x: {"title": x["title"], "when": x["due_date"], "link": f"/erp/tasks?open={x['id']}"})

@@ -1,5 +1,5 @@
 // "This month", "This financial year" and so on, or any two dates.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { addDays, addMonths, monthEnd, today } from "../../shared/format";
 import { DateRange, Pick } from "../../shared/view";
 
@@ -14,8 +14,18 @@ export function periods() {
 }
 export const startOf = (key) => { const p = periods().find((x) => x[0] === key); return { frm: p[2], to: p[3] }; };
 
-export function Period({ frm, to, onChange }) {
+/** `all`: no dates at all is a choice too. children: more choices beside it. */
+export function Period({ frm, to, onChange, all, children }) {
   const list = useMemo(periods, []);
-  const now = list.find((p) => p[2] === frm && p[3] === to)?.[0] || "own";
-  return <><Pick value={now} onChange={(k) => k !== "own" && onChange(startOf(k))} name="Period" options={[...list.map((p) => ({ value: p[0], label: p[1] })), { value: "own", label: "Other dates" }]} testid="period" /><DateRange frm={frm} to={to} onChange={(r) => r.frm && r.to && onChange(r)} /></>;
+  const [own, setOwn] = useState(false);
+  const known = !frm && !to && all ? "all" : list.find((p) => p[2] === frm && p[3] === to)?.[0];
+  const now = own || !known ? "own" : known;
+  const pick = (k) => { setOwn(k === "own"); if (k === "all") onChange({ frm: "", to: "" }); else if (k !== "own") onChange(startOf(k)); };
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <Pick value={now} onChange={pick} name="Period" options={[...(all ? [{ value: "all", label: "All dates" }] : []), ...list.map((p) => ({ value: p[0], label: p[1] })), { value: "own", label: "Other dates" }]} testid="period" />
+      <div className={now === "own" ? "w-full sm:w-auto" : "hidden sm:block"}><DateRange frm={frm} to={to} onChange={(r) => (all || (r.frm && r.to)) && onChange(r)} /></div>
+      {children}
+    </div>
+  );
 }

@@ -15,7 +15,7 @@ from app.core.once import only_once
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings
 from app.core.text import DATE, contains, given
-from app.domain.agreements import TEMPLATES, default_clauses, fy_label, render_blocks, stamp_line, template_list
+from app.domain.agreements import TEMPLATES, default_clauses, fy_label, nice_title, render_blocks, stamp_line, template_list
 from app.services.agreements import agreement_file, file_copies, file_name, places_for, prefill, render_agreement, store_pdf
 from app.services.places import head_office_id
 
@@ -104,7 +104,7 @@ async def create_agreement(body: AgreementIn, user=Depends(require("agreements",
     _, _, names, stamp = await _worked_out(body.template, body.data, body.clauses, body.extra_clauses)
     year = fy_label(today_ist())
     a = {"id": new_id(), "code": await next_code(f"ag-{year}", f"AG/{year}/", 4), **body.model_dump(),
-         "title": body.title or f"{TEMPLATES[body.template]['title'].title()} – {' & '.join(names) or 'draft'}", "party_names": " ".join(names),
+         "title": body.title or f"{nice_title(TEMPLATES[body.template]['title'])} – {' & '.join(names) or 'draft'}", "party_names": " ".join(names),
          "status": "draft", "version": 1, "branch_id": branch, "stamp_estimate": stamp, "created_by": user["id"],
          "created_by_name": user["name"], "created_at": now_iso(), "updated_at": now_iso(), "deleted": False}
     await db.agreements.insert_one(dict(a))

@@ -16,8 +16,7 @@ from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.text import DATE, normalize_phone
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.stays import LIVE, PLATFORMS, calc_shortstay, each_night, pricing_of, split_money, stay_quote
 from app.services.customers import link_customer
 from app.services.ledger import post_ledger, reverse_for
@@ -269,7 +268,7 @@ def kept_money(b, kept):
     """Amounts of a stay that did not happen but for which money was kept (a no-show or a late cancellation)."""
     kept = r2(kept)
     if kept > b["gross"] + 0.001:
-        raise HTTPException(422, f"That is more than the booking was worth ({inr(b['gross'])})")
+        raise HTTPException(422, f"That is more than the booking was worth ({rupees(b['gross'])})")
     fee = r2((b.get("platform_fee") or 0) * kept / b["gross"]) if b["gross"] else 0
     return {"kept_amount": kept, "booked_gross": b["gross"], "gross": kept, "room_revenue": kept, "discount": 0, "cleaning_fee": 0, "adr": 0,
             "amounts_estimated": False, **split_money(kept, fee, 0, b.get("mgmt_fee_pct") or 0)}

@@ -7,7 +7,7 @@ from app.core.audit import audit
 from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id
-from app.documents.pdf import inr
+from app.domain.money import rupees
 from app.services.approvals import ask_approval
 from app.services.bills import undo_bill_payment
 from app.services.invoices import undo_payment
@@ -84,7 +84,7 @@ async def undo_or_ask(entry, reason, user):
     """Directors reverse at once; anyone else sends it to them for approval."""
     if can(user, "finance", "a"):
         return {"approval_required": False, "entry": await undo(entry, reason, user)}
-    return await ask_approval("ledger_reversal", "ledger", entry["id"], f"Take back {entry['code']}: {entry['description']} ({inr(entry['amount'])})",
+    return await ask_approval("ledger_reversal", "ledger", entry["id"], f"Take back {entry['code']}: {entry['description']} ({rupees(entry['amount'])})",
                               {"reason": reason}, user, reason)
 
 

@@ -7,15 +7,14 @@ from pydantic import BaseModel, Field
 
 from app.core.access import require, takes_money
 from app.core.audit import audit
-from app.core.clock import now_iso, today_str
+from app.core.clock import now_iso, say_day, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, MONTH, contains
-from app.documents.pdf import inr
 from app.documents.receipts import bill_receipt_pdf_bytes
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import BILL_KINDS, PAY_METHODS, compute_amount, period_text
 from app.services.bills import OPEN, bills_filter, charge_or_404, charge_view, notice_or_404, pay_bill
 from app.services.customers import link_customer
@@ -103,7 +102,7 @@ async def add_charge(lid: str, body: ChargeIn, user=Depends(require("leases", "w
          "paid": 0.0, "status": "due", "created_by": user["id"], "created_at": now_iso()}
     await db.lease_charges.insert_one(dict(c))
     await audit(user, "bill_added", "leases", lid, {"bill": c["code"], "amount": amount, "kind": body.kind})
-    await notify(await tenant_user_ids(lease), f"New bill: {c['label']}", f"{inr(amount)} due on {body.due_date}",
+    await notify(await tenant_user_ids(lease), f"New bill: {c['label']}", f"{rupees(amount)} due on {say_day(body.due_date)}",
                  "/tenant/bills", dedupe=f"bill:{c['id']}")
     return charge_view(c)
 
@@ -112,7 +111,7 @@ async def add_charge(lid: str, body: ChargeIn, user=Depends(require("leases", "w
 async def pay_charge(cid: str, body: ChargePayIn, user=Depends(takes_money)):
     c = await charge_or_404(cid, user)
     p, status = await pay_bill(c, body.amount, body.method, body.date, body.idempotency_key, user, body.reference)
-    await notify(await tenant_user_ids(c), f"Payment received: {c['label']}", inr(p["amount"]), "/tenant/bills", dedupe=f"billpay:{p['id']}")
+    await notify(await tenant_user_ids(c), f"Payment received: {c['label']}", rupees(p["amount"]), "/tenant/bills", dedupe=f"billpay:{p['id']}")
     return {**p, "bill_status": status}
 
 
@@ -201,7 +200,7 @@ async def confirm_notice(nid: str, body: ConfirmIn, user=Depends(takes_money)):
             left = r2(left - part)
     done = {"status": "confirmed", "confirmed_amount": amount, "receipt_no": ", ".join(receipts), "handled_by": user["name"], "handled_at": now_iso()}
     await db.payment_notices.update_one({"id": nid}, {"$set": done})
-    await notify([n["user_id"]], "Payment confirmed", f"{inr(amount)} · {n.get('label') or n['kind']}", "/tenant/bills" if not rent else "/tenant/rent",
+    await notify([n["user_id"]], "Payment confirmed", f"{rupees(amount)} · {n.get('label') or n['kind']}", "/tenant/bills" if not rent else "/tenant/rent",
                  dedupe=f"notice:{nid}")
     return {"ok": True, "receipt_no": done["receipt_no"]}
 

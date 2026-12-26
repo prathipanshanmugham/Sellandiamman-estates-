@@ -13,8 +13,7 @@ from app.core.ids import new_id, next_code
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, contains
 from app.documents.invoices import invoice_pdf_bytes, receipt_pdf_bytes
-from app.documents.pdf import inr
-from app.domain.money import INV_TYPES, r2
+from app.domain.money import INV_TYPES, r2, rupees
 from app.domain.rent import LEDGERS
 from app.services.approvals import ask_approval
 from app.services.invoices import OPEN, apply_credit_note, create_invoice_doc, invoice_or_404, invoice_view, receive_payment
@@ -129,7 +128,7 @@ async def credit_note(iid: str, body: CreditIn, user=Depends(require("finance", 
         raise HTTPException(422, "Refund exceeds amount paid")
     if can(user, "finance", "a"):
         return {"approval_required": False, "credit_note": await apply_credit_note(inv, body.model_dump(), user)}
-    return await ask_approval("credit_note", "invoice", iid, f"{inv['number']}: {'refund' if body.refund else 'credit/write-off'} {inr(body.amount)}",
+    return await ask_approval("credit_note", "invoice", iid, f"{inv['number']}: {'refund' if body.refund else 'credit/write-off'} {rupees(body.amount)}",
                               body.model_dump(), user, body.reason)
 
 

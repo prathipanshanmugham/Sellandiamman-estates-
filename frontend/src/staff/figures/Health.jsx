@@ -6,7 +6,7 @@ import { openFile } from "../../shared/api";
 import { fmtDate, fmtMonth, inr, inrShort, num, plural } from "../../shared/format";
 import { useFilters, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, DataTable, Do, Filters, Kpi, Kpis, Load, PageHeader, Pick, Section } from "../../shared/view";
+import { Badge, DataTable, Do, Kpi, Kpis, Load, PageHeader, Pick, Section } from "../../shared/view";
 import { serviceName, Shares } from "./Business";
 import { Period, startOf } from "./period";
 
@@ -58,9 +58,9 @@ export default function Health() {
       <PageHeader title="Company health" sub="Six parts of the company, each worth points.">
         {can("ceo", "e") && <><Do className="btn-line" onClick={() => openFile("/ceo/report.pdf", ask, `Company health ${f.frm} to ${f.to}`)} data-testid="ceo-pdf-btn">Report (PDF)</Do><Do className="btn-line" onClick={() => openFile("/ceo/report.csv", ask, "Company health")} data-testid="ceo-csv-btn">Excel (CSV)</Do></>}
       </PageHeader>
-      <Filters><Period frm={f.frm} to={f.to} onChange={set} />
+      <Period frm={f.frm} to={f.to} onChange={set}>
         <Pick all="Every town" value={f.city} onChange={(city) => set({ city, locality: "" })} options={towns.map((t) => ({ value: t.name, label: t.name }))} testid="ceo-town" />
-        {town?.localities?.length > 0 && <Pick all="Every area" value={f.locality} onChange={(locality) => set({ locality })} options={town.localities.map((l) => ({ value: l.name, label: l.name }))} />}</Filters>
+        {town?.localities?.length > 0 && <Pick all="Every area" value={f.locality} onChange={(locality) => set({ locality })} options={town.localities.map((l) => ({ value: l.name, label: l.name }))} />}</Period>
       <Load of={g}>{(d) => {
         const k = d.kpis;
         const [, tone, word] = look(d.status);

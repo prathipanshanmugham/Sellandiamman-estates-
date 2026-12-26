@@ -1,4 +1,5 @@
 """The company health score: how each figure turns into points, and six pillars into one score."""
+from app.domain.money import rupees
 
 
 def score_linear(value, bad, good):
@@ -60,22 +61,22 @@ def metrics(cur, prev, comp, targets_month=None, days=30):
         M.append({"key": key, "pillar": pillar, "label": label, "value": value, "unit": unit, "score": s, "status": status_for(s),
                   "target": target, "fix": fix, "link": link, "raw": raw})
     add("revenue_growth", "growth", "Income, against the time before", growth(cur["revenue"], prev["revenue"]), "%", -20, 15, "15% more",
-        "See below which service fell, and talk to the people who run it.", "/erp/business", f"₹{cur['revenue']:,.0f}, before ₹{prev['revenue']:,.0f}")
+        "See below which service fell, and talk to the people who run it.", "/erp/business", f"{rupees(cur['revenue'])}, before {rupees(prev['revenue'])}")
     add("lead_growth", "growth", "New enquiries, against the time before", growth(cur["new_leads"], prev["new_leads"]), "%", -25, 20, "20% more",
         "Renew the photos and prices of old listings, write an Insight, advertise in the weakest town.", "/erp/leads", f"{cur['new_leads']}, before {prev['new_leads']}")
     margin = pct(cur["net"], cur["revenue"]) if cur["revenue"] else None
     add("margin", "profit", "Profit out of each ₹100 of income", margin, "%", 0, 40, "₹40 or more",
-        "Look through the expenses, and stop what brings no enquiries or fees.", "/erp/expenses", f"₹{cur['net']:,.0f} left of ₹{cur['revenue']:,.0f}")
+        "Look through the expenses, and stop what brings no enquiries or fees.", "/erp/expenses", f"{rupees(cur['net'])} left of {rupees(cur['revenue'])}")
     if targets_month:
         want = targets_month * days / 30
         add("target", "profit", "Income against the target", pct(cur["revenue"], want), "%", 50, 100, "100%",
-            "Agree on weekly targets with every branch, and look at the open deals each Monday.", "/erp/deals", f"₹{cur['revenue']:,.0f} of ₹{want:,.0f}")
+            "Agree on weekly targets with every branch, and look at the open deals each Monday.", "/erp/deals", f"{rupees(cur['revenue'])} of {rupees(want)}")
     od = pct(cur["overdue"], cur["receivables"]) if cur["receivables"] else (0.0 if cur["receivables"] == 0 else None)
     add("overdue", "cash", "Late part of what customers owe us", od, "%", 50, 0, "Under 10%",
         "Call about the oldest late invoices first, and send the invoice on WhatsApp.", "/erp/finance?status=overdue",
-        f"₹{cur['overdue']:,.0f} late of ₹{cur['receivables']:,.0f}")
+        f"{rupees(cur['overdue'])} late of {rupees(cur['receivables'])}")
     add("rent_collection", "cash", "Rent that came in", pct(cur["rent_paid"], cur["rent_due"]), "%", 70, 98, "98% or more",
-        "Remind the tenants who are late.", "/erp/collections?tab=rent&status=overdue", f"₹{cur['rent_paid']:,.0f} of ₹{cur['rent_due']:,.0f}")
+        "Remind the tenants who are late.", "/erp/collections?tab=rent&status=overdue", f"{rupees(cur['rent_paid'])} of {rupees(cur['rent_due'])}")
     add("conversion", "sales", "Enquiries won, of those finished", pct(cur["won_leads"], cur["closed_leads"]), "%", 5, 30, "30% or more",
         "Read why the others were lost, and work on the most common reason.", "/erp/leads?stage=lost", f"{cur['won_leads']} won of {cur['closed_leads']}")
     add("response", "sales", "Time to the first answer", cur["first_response_h"], "hours", 48, 2, "Within 2 hours",

@@ -62,7 +62,7 @@ export const label = (s) => { if (s == null || s === "") return "-"; const t = S
 export const options = (list) => list.map((v) => (typeof v === "string" ? { value: v, label: label(v) } : Array.isArray(v) ? { value: v[0], label: v[1] } : v));
 export const plural = (n, one, many = `${one}s`) => `${num(n)} ${Number(n) === 1 ? one : many}`;
 export const initials = (name) => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91 ${m[1]} ${m[2]}` : p || "-"; };
+export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91\u00a0${m[1]}\u00a0${m[2]}` : p || "-"; };
 
 export const PAY_METHODS = { upi: "UPI", bank_transfer: "Bank transfer", cheque: "Cheque", cash: "Cash", card: "Card", deposit: "From the deposit" };
 export const payMethod = (m) => PAY_METHODS[m] || label(m);

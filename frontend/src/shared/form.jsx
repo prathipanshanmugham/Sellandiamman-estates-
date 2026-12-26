@@ -184,7 +184,7 @@ export function FormDialog({ open, onClose, title, note, fields, initial = {}, e
         <Fields fields={list} values={f.values} set={set} />
         {children?.(f.values, patch)}
         <FormError error={f.error} />
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:justify-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className={tone === "danger" ? "btn-danger" : "btn-dark"} disabled={f.busy} data-testid="form-submit-btn">{f.busy ? "Saving…" : submitLabel}</button></div>
+        <div className="form-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className={tone === "danger" ? "btn-danger" : "btn-dark"} disabled={f.busy} data-testid="form-submit-btn">{f.busy ? "Saving…" : submitLabel}</button></div>
       </form>
     </Dialog>
   );

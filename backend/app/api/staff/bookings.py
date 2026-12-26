@@ -10,7 +10,7 @@ from app.core.db import db
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings_cached
 from app.core.text import DATE, contains, given
-from app.documents.pdf import inr
+from app.domain.money import rupees
 from app.domain.stays import PLATFORMS
 from app.services import stays as S
 from app.services.approvals import ask_approval
@@ -124,7 +124,7 @@ async def cancel_booking(bid: str, body: CancelBookingIn, user=Depends(require("
         raise HTTPException(422, "Refund exceeds booking value")
     needs = ((await get_settings_cached()).get("approvals") or {}).get("refunds", True)
     if body.refund_amount > 0 and needs and not can(user, "shortstay", "a"):
-        return await ask_approval("booking_refund", "booking", bid, f"{b['code']}: cancel with refund {inr(body.refund_amount)}",
+        return await ask_approval("booking_refund", "booking", bid, f"{b['code']}: cancel with refund {rupees(body.refund_amount)}",
                                   body.model_dump(), user, body.reason)
     return await S.apply_booking_cancel(b, body.model_dump(), user)
 

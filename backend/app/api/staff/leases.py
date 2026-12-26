@@ -16,9 +16,8 @@ from app.core.ids import new_id, next_code
 from app.core.once import one_at_a_time, only_once
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, MONTH, contains, given, normalize_phone
-from app.documents.pdf import inr
 from app.documents.receipts import rent_receipt_pdf_bytes
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import PAY_METHODS, build_schedule, cut_schedule, join_schedules, months_of, period_text, rent_position
 from app.services.bills import lease_extras
 from app.services.customers import link_customer
@@ -227,7 +226,7 @@ async def receive_rent(lid: str, body: RentIn, user=Depends(takes_money)):
     lease = await lease_or_404(lid, user)
     rows = await record_rent(lease, body.amount, body.method, body.date, body.idempotency_key, user, body.period, body.reference)
     from app.core.notify import notify
-    await notify(await tenant_user_ids(lease), "Rent received", f"{inr(body.amount)} · {', '.join(period_text(p['period']) for p in rows)}",
+    await notify(await tenant_user_ids(lease), "Rent received", f"{rupees(body.amount)} · {', '.join(period_text(p['period']) for p in rows)}",
                  "/tenant/rent", dedupe=f"rent:{rows[0]['id']}")
     return {**rows[0], "receipts": rows}
 
@@ -249,7 +248,7 @@ async def change_month(lid: str, period: str, body: MonthIn, user=Depends(requir
     if not row:
         raise HTTPException(404, "That month is not part of the lease")
     if body.amount < row["paid"] - 0.001:
-        raise HTTPException(422, f"{inr(row['paid'])} is already paid for this month")
+        raise HTTPException(422, f"{rupees(row['paid'])} is already paid for this month")
     await move_balance(lid, lambda ls: [{**s, "amount": r2(body.amount), "note": body.reason} if s["period"] == period else s
                                         for s in ls["schedule"]])
     await audit(user, "rent_changed", "leases", lid, {"month": period, "from": row["amount"], "to": body.amount, "reason": body.reason})

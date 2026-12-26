@@ -56,7 +56,7 @@ function AgentForm({ agent, info, onClose, onSaved }) {
         <fieldset><legend className="lbl">What it may do</legend><div className="grid gap-2 sm:grid-cols-2">{ACCESS.map(([k, title, text]) => <label key={k} className={`flex cursor-pointer gap-2.5 rounded-sm border px-3 py-2.5 ${v.access === k ? "border-slate-900 bg-slate-50" : "border-slate-200"}`}><input type="radio" name="access" className="mt-1" checked={v.access === k} onChange={() => f.set("access", k)} data-testid={`ai-access-${k}`} /><span><span className="block text-sm font-semibold text-slate-900">{title}</span><span className="block text-xs text-slate-600">{text}</span></span></label>)}</div></fieldset>
         <div className="sm:w-1/2 sm:pr-2"><Fields values={v} set={f.set} fields={[{ name: "expires_on", label: "Stops working after", type: "date", min: today(), full: true, hint: "Blank: it goes on. A date is useful for a trial." }]} /></div>
         <FormError error={f.error} />
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:justify-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy} data-testid="ai-agent-save">{f.busy ? "Saving…" : editing ? "Save" : "Make the agent"}</button></div>
+        <div className="form-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy} data-testid="ai-agent-save">{f.busy ? "Saving…" : editing ? "Save" : "Make the agent"}</button></div>
       </form>
     </Modal>
   );

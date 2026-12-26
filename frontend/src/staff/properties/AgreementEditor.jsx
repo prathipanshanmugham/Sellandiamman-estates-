@@ -72,10 +72,12 @@ function Start({ kinds }) {
     <div data-testid="agreement-templates">
       <PageHeader back={["/erp/agreements", "Agreements"]} title="Which agreement?" sub={from ? `The details of the ${FROM[from][0].toLowerCase()} are filled in.` : undefined} />
       {[...new Set(fits.map((t) => t.group))].map((group) => <section key={group} className="mb-6"><h2 className="mb-2 font-heading text-base font-semibold">{group}</h2><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{fits.filter((t) => t.group === group).map((t) => (
-        <button key={t.key} type="button" className="panel p-4 text-left hover:border-slate-400" onClick={() => setChosen(t)} data-testid={`template-${t.key}`}><span className="block font-heading font-semibold text-slate-900">{t.title}</span><span className="mt-1 block text-sm text-slate-600">{t.summary}</span><span className="mt-2 block text-xs text-slate-500">Between {t.parties.join(" and ")}</span></button>))}</div></section>)}
+        <button key={t.key} type="button" className="panel p-4 text-left hover:border-slate-400" onClick={() => setChosen(t)} data-testid={`template-${t.key}`}><span className="block font-heading font-semibold text-slate-900">{t.title}</span><span className="mt-1 block text-sm text-slate-600">{t.summary}</span><span className="mt-2 block text-xs text-slate-500">Between {t.parties.map(partyWord).join(" and ")}</span></button>))}</div></section>)}
     </div>
   );
 }
+
+const partyWord = (p) => { const w = (/\((.+)\)/.exec(p)?.[1] || p).toLowerCase(); return w.startsWith("sellandiamman") ? "us" : w; };
 
 function Editor({ a, kinds, tpl: given, from, reload }) {
   const nav = useNavigate();

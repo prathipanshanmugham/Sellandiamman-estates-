@@ -17,9 +17,9 @@ from app.core.notify import notify, notify_roles
 from app.core.once import only_once
 from app.core.security import rate_limit
 from app.core.text import DATE, normalize_phone
-from app.documents.pdf import inr
 from app.domain.leads import FROM_LISTING
 from app.domain.listings import CATEGORIES, TRANSACTIONS, USUAL_UNIT, comparable, geo_fields
+from app.domain.money import rupees
 from app.services import catalogue
 from app.services.customers import link_customer
 from app.services.human import verify_human
@@ -64,7 +64,7 @@ def _note(body):
     if body.kind == "visit":
         bits.append(f"Visit requested for {body.preferred_date} ({body.preferred_slot or 'any time'})")
     if body.kind == "requirement":
-        bits.append(", ".join(b for b in (body.category, body.preferred_locations, f"budget up to {inr(body.budget_max)}" if body.budget_max else None) if b))
+        bits.append(", ".join(b for b in (body.category, body.preferred_locations, f"budget up to {rupees(body.budget_max)}" if body.budget_max else None) if b))
     return " | ".join(b for b in bits if b)
 
 

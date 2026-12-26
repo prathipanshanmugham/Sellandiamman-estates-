@@ -10,8 +10,7 @@ from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import add_paid, allocate, months_of, period_text, rent_position
 from app.services.ledger import post_ledger
 
@@ -47,7 +46,7 @@ async def take_from_deposit(lease, amount, user, what):
     """Uses the tenant's deposit to pay something they owe."""
     r = await db.leases.update_one({"id": lease["id"], "deposit_held": {"$gte": amount - 0.001}}, {"$inc": {"deposit_held": -amount}})
     if not r.modified_count:
-        raise HTTPException(422, f"Only {inr(lease.get('deposit_held') or 0)} of the deposit is held")
+        raise HTTPException(422, f"Only {rupees(lease.get('deposit_held') or 0)} of the deposit is held")
     move = {"id": new_id(), "lease_id": lease["id"], "amount": amount, "direction": "out", "reason": f"Used for {what}",
             "kind": "used", "idempotency_key": new_id(), "by": user["id"], "created_at": now_iso()}
     await db.deposit_movements.insert_one(dict(move))

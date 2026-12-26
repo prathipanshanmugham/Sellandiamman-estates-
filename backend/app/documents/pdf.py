@@ -1,6 +1,6 @@
 """PDF letterhead, tables and the listing brochure."""
 from io import BytesIO
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape as _escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -19,6 +19,15 @@ RED = colors.HexColor(MARK_RED)
 PAGE_W, PAGE_H = A4
 MARGIN = 18 * mm
 HEADER_H = 30 * mm
+
+
+def plain(v):
+    """Text the PDF font can show: it has no ₹."""
+    return str(v).replace("₹", "Rs. ")
+
+
+def escape(v):
+    return _escape(plain(v))
 
 
 def inr(v):

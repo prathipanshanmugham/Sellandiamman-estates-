@@ -36,6 +36,20 @@ def ist_day(moment):
     return datetime.fromisoformat(text).astimezone(IST).date().isoformat()
 
 
+def say_day(day):
+    """2027-01-05 -> 5 Jan 2027, for messages people read."""
+    d = date.fromisoformat(str(day)[:10])
+    return f"{d.day} {d:%b} {d.year}"
+
+
+def say_days(first, last):
+    """5 to 8 Jan 2027, or 30 Dec 2026 to 2 Jan 2027."""
+    a, b = str(first)[:10], str(last)[:10]
+    start = say_day(a)
+    cut = start.split(" ")[0] if a[:7] == b[:7] else start.rsplit(" ", 1)[0] if a[:4] == b[:4] else start
+    return f"{cut} to {say_day(b)}"
+
+
 def day_start(day):
     """The UTC moment at which a day starts in India, in the stored form."""
     return datetime.combine(date.fromisoformat(day), datetime.min.time(), IST).astimezone(timezone.utc).isoformat()

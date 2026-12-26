@@ -68,7 +68,7 @@ export function UploadDocument({ open, onClose, kind, id, onDone, children }) {
         <Fields values={f.values} set={f.set} fields={[{ name: "file", label: "File", type: "file", required: true, full: true, accept: ".pdf,.jpg,.jpeg,.png,.webp,.docx", hint: "PDF, photo or Word file, up to 20 MB" }, { name: "doc_type", label: "What it is", type: "select", required: true, options: docTypes(kind) }, { name: "expiry_date", label: "Valid until", type: "date" }, { name: "notes", label: "Note", full: true, max: 500 }]} />
         <FormError error={f.error} />
         {f.busy && <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-slate-900 transition-all" style={{ width: `${Math.round(sent * 100)}%` }} /></div>}
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy} data-testid="upload-submit">{f.busy ? `Sending ${Math.round(sent * 100)}%` : "Upload"}</button></div>
+        <div className="form-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy} data-testid="upload-submit">{f.busy ? `Sending ${Math.round(sent * 100)}%` : "Upload"}</button></div>
       </form>
     </Modal>
   );

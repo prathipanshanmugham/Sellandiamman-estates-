@@ -12,9 +12,8 @@ from app.core.ids import new_id, next_code
 from app.core.notify import notify, notify_roles
 from app.core.once import only_once
 from app.core.text import normalize_phone
-from app.documents.pdf import inr
 from app.domain.commission import calc_commission, default_checklist
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.services.customers import link_customer
 from app.services.leads import add_activity, set_stage
 from app.services.ledger import post_ledger
@@ -73,7 +72,7 @@ async def accept_offer(d, offer, user):
               for o in d["offers"]]
     r = await db.deals.update_one({"id": d["id"], "offers": d["offers"]}, {
         "$set": {"offers": offers, "agreed_value": offer["amount"], "stage": "agreement" if d["stage"] == "negotiation" else d["stage"]},
-        "$push": {"history": event(user, f"Offer of {inr(offer['amount'])} by {offer['party']} accepted", "Offer accepted")}})
+        "$push": {"history": event(user, f"Offer of {rupees(offer['amount'])} by {offer['party']} accepted", "Offer accepted")}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else changed this deal. Please refresh.")
     if d.get("commission"):
@@ -99,7 +98,7 @@ async def apply_commission(deal, payload, user):
     sets = {"commission": com, "expected_commission": calc["gross"]}
     if com["agreement_signed"]:
         sets["checklist.0.done"] = True
-    await db.deals.update_one({"id": deal["id"]}, {"$set": sets, "$push": {"history": event(user, f"Commission set: {inr(calc['gross'])}")}})
+    await db.deals.update_one({"id": deal["id"]}, {"$set": sets, "$push": {"history": event(user, f"Commission set: {rupees(calc['gross'])}")}})
     await audit(user, "commission_set", "deals", deal["id"], {"gross": calc["gross"], "rule": com["rule"]})
     return com
 
@@ -113,7 +112,7 @@ async def pay_split(d, index, reference, day, user):
     # "exists", not "is empty": inside a list, a check for empty is true as soon as the path can be read another way
     r = await db.deals.update_one({"id": d["id"], f"commission.splits.{index}.paid_on": {"$exists": False}}, {
         "$set": {f"commission.splits.{index}.paid_on": day or today_str(), f"commission.splits.{index}.paid_reference": reference},
-        "$push": {"history": event(user, f"{inr(s['amount'])} paid to {s['party']}, ref {reference}")}})
+        "$push": {"history": event(user, f"{rupees(s['amount'])} paid to {s['party']}, ref {reference}")}})
     if not r.modified_count:
         raise HTTPException(409, "This share was already paid")
     text = f"{s['kind'].replace('_', ' ')} share paid to {s['party']} ({d['code']}), ref {reference}"
@@ -146,7 +145,7 @@ async def close_deal(d, user):
     await _move_lead(d, "won", user)
     await _end_other_deals(d, user)
     await audit(user, "deal_closed", "deals", d["id"], {"commission": c["gross"]})
-    await notify_roles(["director", "accountant"], f"Deal closed: {d['code']}", f"Commission earned {inr(c['gross'])}", f"/erp/deals/{d['id']}",
+    await notify_roles(["director", "accountant"], f"Deal closed: {d['code']}", f"Commission earned {rupees(c['gross'])}", f"/erp/deals/{d['id']}",
                        dedupe=f"won:{d['id']}", branch_id=d.get("branch_id"))
     return r2(c["gross"])
 

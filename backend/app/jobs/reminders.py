@@ -4,12 +4,12 @@ Each thing is told once. The key names the thing and, where it matters, how clos
 mentioned 60, 30 and 7 days before, and rent that stays unpaid is mentioned once for every month it is late."""
 from datetime import datetime, timedelta, timezone
 
-from app.core.clock import ist_now_str, today_ist, today_str
+from app.core.clock import ist_now_str, say_day, say_days, today_ist, today_str
 from app.core.config import logger
 from app.core.db import db
 from app.core.notify import notify, notify_roles
-from app.documents.pdf import inr
 from app.domain.leads import OPEN_STAGES
+from app.domain.money import rupees
 from app.domain.rent import period_text, rent_position
 from app.services.bills import OPEN as OPEN_BILLS
 from app.services.channels import sync_all
@@ -61,23 +61,23 @@ async def leases():
         step = _step(x["end_date"], (60, 30, 7))
         past = step == "past"
         title = f"Lease has ended, please renew or close: {x['code']}" if past else f"Lease ends in {step} days or less: {x['code']}"
-        yield await notify([x.get("manager_id")], title, f"{x['tenant_name']} · {x['property_title']} · {x['end_date']}", f"/erp/leases/{x['id']}", dedupe=f"lexp:{x['id']}:{step}", kind="warning")
+        yield await notify([x.get("manager_id")], title, f"{x['tenant_name']} · {x['property_title']} · {say_day(x['end_date'])}", f"/erp/leases/{x['id']}", dedupe=f"lexp:{x['id']}:{step}", kind="warning")
         if step in (30, 7):
-            yield await notify(await _tenants_of(x), "Your lease ends soon", f"{x['property_title']} · {x['end_date']}. Tell us if you want to stay on or move out.", "/tenant",
+            yield await notify(await _tenants_of(x), "Your lease ends soon", f"{x['property_title']} · {say_day(x['end_date'])}. Tell us if you want to stay on or move out.", "/tenant",
                                dedupe=f"tlexp:{x['id']}:{step}")
     async for x in db.leases.find({"unpaid_from": {"$ne": None, "$lt": today}}, {"_id": 0}):
         pos = rent_position(x["schedule"], today)
         if not pos["arrears"]:
             continue
         month = pos["oldest_period"] if pos["months_late"] == 1 else f"{pos['oldest_period']}+{pos['months_late']}"
-        text = f"{inr(pos['arrears'])} for {pos['months_late']} month{'s' if pos['months_late'] > 1 else ''}, since {period_text(pos['oldest_period'])}"
+        text = f"{rupees(pos['arrears'])} for {pos['months_late']} month{'s' if pos['months_late'] > 1 else ''}, since {period_text(pos['oldest_period'])}"
         yield await notify([x.get("manager_id")], f"Rent late: {x['tenant_name']}", text, f"/erp/leases/{x['id']}", dedupe=f"arr:{x['id']}:{month}", kind="warning")
         yield await notify(await _tenants_of(x), "Your rent is past its date", text, "/tenant/rent", dedupe=f"tarr:{x['id']}:{month}", kind="warning")
     soon = _in(3)
     async for x in db.leases.find({"status": "active", "schedule": {"$elemMatch": {"due_date": {"$gte": today, "$lte": soon}}}}, {"_id": 0}):
         nxt = rent_position(x["schedule"], today)["next_due"]
         if nxt and nxt["due_date"] <= soon:
-            yield await notify(await _tenants_of(x), f"Rent for {period_text(nxt['period'])} is due on {nxt['due_date'][8:10]}/{nxt['due_date'][5:7]}", inr(nxt["amount"]), "/tenant/rent",
+            yield await notify(await _tenants_of(x), f"Rent for {period_text(nxt['period'])} is due on {say_day(nxt['due_date'])}", rupees(nxt["amount"]), "/tenant/rent",
                                dedupe=f"tdue:{x['id']}:{nxt['period']}")
 
 
@@ -86,14 +86,14 @@ async def bills():
     async for c in db.lease_charges.find({"status": {"$in": list(OPEN_BILLS)}, "due_date": {"$lte": _in(2)}}, {"_id": 0}):
         late, owed = c["due_date"] < today, c["amount"] - (c.get("paid") or 0)
         if c.get("customer_id"):
-            yield await notify(await _tenants_of(c), f"{c['label']} {'is past its date' if late else 'is due soon'}", f"{inr(owed)} · {c['due_date']}", "/tenant/bills",
+            yield await notify(await _tenants_of(c), f"{c['label']} {'is past its date' if late else 'is due soon'}", f"{rupees(owed)} · {say_day(c['due_date'])}", "/tenant/bills",
                                dedupe=f"tbill:{c['id']}:{late}", kind="warning" if late else "info")
     async for i in db.invoices.find({"status": {"$in": list(OPEN_INVOICES)}, "due_date": {"$lt": today}}, {"_id": 0}):
         days = (today_ist() - datetime.fromisoformat(i["due_date"]).date()).days
         yield await notify_roles(["accountant"], f"Invoice overdue: {i['number']}", f"{i['customer_name']} · {days} days", f"/erp/finance?open={i['id']}",
                                  dedupe=f"inv:{i['id']}:{days // 30}", kind="warning", branch_id=i.get("branch_id"))
     async for n in db.payment_notices.find({"status": "pending", "created_at": {"$lt": _hours_ago(24)}}, {"_id": 0}):
-        yield await notify_roles(["accountant", "branch_manager"], f"Payment waiting to be checked: {n.get('tenant_name')}", inr(n["amount"]),
+        yield await notify_roles(["accountant", "branch_manager"], f"Payment waiting to be checked: {n.get('tenant_name')}", rupees(n["amount"]),
                                  f"/erp/collections?tab=check&notice={n['id']}", dedupe=f"pnwait:{n['id']}", kind="warning", branch_id=n.get("branch_id"))
 
 
@@ -102,12 +102,12 @@ async def authorisations():
     f = {"status": {"$in": ["published", "under_offer", "ready_to_market", "verified"]}, "deleted": {"$ne": True}, "authorization.expiry": {"$ne": None, "$lte": _in(30)}}
     async for p in db.properties.find(f, {"_id": 0}):
         end = p["authorization"]["expiry"]
-        yield await notify_roles(["branch_manager", "director"], f"Listing authorisation {'has ended' if end < today else 'ending'}: {p['code']}", f"{p['title']} · {end}",
+        yield await notify_roles(["branch_manager", "director"], f"Listing authorisation {'has ended' if end < today else 'ending'}: {p['code']}", f"{p['title']} · {say_day(end)}",
                                  f"/erp/properties/{p['id']}", dedupe=f"auth:{p['id']}:{end}:{_step(end, (30, 7))}", kind="warning", branch_id=p.get("branch_id"))
         if end < today and p["status"] == "published":
             await off_the_website(p, "unpublished (authorisation expired)")
     async for d in db.documents.find({"is_latest": True, "expiry_date": {"$ne": None, "$lte": _in(30)}, "uploaded_by": {"$ne": None}}, {"_id": 0}):
-        yield await notify([d["uploaded_by"]], f"Document expiring: {d['original_name']}", d["expiry_date"], "/erp/documents?expiring=1",
+        yield await notify([d["uploaded_by"]], f"Document expiring: {d['original_name']}", say_day(d["expiry_date"]), "/erp/documents?expiring=1",
                            dedupe=f"doc:{d['id']}:{_step(d['expiry_date'], (30, 7))}", kind="warning")
 
 
@@ -116,7 +116,7 @@ async def stays():
 
     async def each(f, title, dedupe, roles=tell, kind="warning"):
         async for b in db.bookings.find(f, {"_id": 0, "issues": 0}):
-            yield await notify_roles(roles, title(b), f"{b['property_title']} · {b['check_in']} to {b['check_out']}", f"/erp/short-stay?booking={b['id']}", dedupe=f"{dedupe}:{b['id']}",
+            yield await notify_roles(roles, title(b), f"{b['property_title']} · {say_days(b['check_in'], b['check_out'])}", f"/erp/short-stay?booking={b['id']}", dedupe=f"{dedupe}:{b['id']}",
                                      kind=kind, branch_id=b.get("branch_id"))
     for f, title, key, roles, kind in (
             ({"status": "confirmed", "check_in": {"$in": [today, _in(1)]}}, lambda b: f"Check-in {'today' if b['check_in'] == today else 'tomorrow'}: {b['guest_name']}", f"ci:{today}", tell[:1], "info"),
@@ -135,7 +135,7 @@ async def repairs_and_tasks():
                                  kind="warning", branch_id=w.get("branch_id"))
     async for t in db.tasks.find({"status": {"$ne": "done"}, "due_date": {"$ne": None, "$lte": today}, "assigned_to": {"$ne": None}}, {"_id": 0}):
         late = t["due_date"] < today
-        yield await notify([t["assigned_to"]], f"Task {'overdue' if late else 'due today'}: {t['title']}", t["due_date"], f"/erp/tasks?open={t['id']}", dedupe=f"tdue:{t['id']}:{t['due_date']}:{late}",
+        yield await notify([t["assigned_to"]], f"Task {'overdue' if late else 'due today'}: {t['title']}", say_day(t["due_date"]), f"/erp/tasks?open={t['id']}", dedupe=f"tdue:{t['id']}:{t['due_date']}:{late}",
                            kind="warning" if late else "info")
 
 

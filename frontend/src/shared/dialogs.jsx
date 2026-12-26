@@ -46,7 +46,7 @@ function Question({ d, onDone }) {
         {err && <p className="mt-1 text-sm text-red-700" role="alert">{err}</p>}
       </div>}
       {d.copy && <div className="flex gap-2"><input readOnly className="inp font-mono text-xs" value={d.copy} onFocus={(e) => e.target.select()} data-testid="app-dialog-copy" /><button type="button" className="btn-line btn-sm shrink-0" onClick={async () => { if (await copyText(d.copy)) toast.success("Copied"); }}>Copy</button></div>}
-      <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+      <div className="form-end">
         {d.kind !== "notice" && <button type="button" className="btn-line" onClick={() => onDone(d.kind === "confirm" ? false : null)} data-testid="app-dialog-cancel">{d.cancelLabel || "Cancel"}</button>}
         <button className={d.tone === "danger" ? "btn-danger" : "btn-dark"} data-testid="app-dialog-ok">{d.okLabel || { notice: "Close", confirm: "Yes, continue", ask: "Save" }[d.kind]}</button>
       </div>

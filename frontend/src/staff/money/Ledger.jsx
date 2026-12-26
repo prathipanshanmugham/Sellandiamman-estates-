@@ -5,7 +5,7 @@ import { useGet, useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { DataTable, DateRange, Filters, Load, More, PageHeader, SearchBox } from "../../shared/view";
 
-const NOTE = { company: "Our own income and costs", owner_funds: "Rent and bills we hold for owners", deposits: "Tenants' deposits we hold", commission_payable: "Shares we owe co-brokers and agents", shortstay_owner: "Owners' part of stays, before their statement", investor_funds: "Investors' money we hold" };
+const NOTE = { company: "income less costs", owner_funds: "rent and bills we hold for them", deposits: "we hold them until they leave", commission_payable: "to co-brokers and agents", shortstay_owner: "before their statement", investor_funds: "in and out of projects" };
 export const accountName = (a) => (a || "").split(":").map((x, i) => (i ? label(x).toLowerCase() : label(x))).join(", ");
 
 export default function Ledger() {

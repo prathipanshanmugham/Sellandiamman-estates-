@@ -7,8 +7,7 @@ from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import BILL_KINDS
 from app.services.ledger import post_ledger
 from app.services.logins import may_manage_login
@@ -71,7 +70,7 @@ async def _move_paid(cid, amount):
             if c["status"] not in OPEN:
                 raise HTTPException(422, "This bill is already settled")
             if amount > c["amount"] - was + 0.001:
-                raise HTTPException(422, f"Amount exceeds the balance of {inr(c['amount'] - was)}")
+                raise HTTPException(422, f"Amount exceeds the balance of {rupees(c['amount'] - was)}")
         paid = max(0.0, r2(was + amount))
         status = "waived" if c["status"] == "waived" else "paid" if paid >= c["amount"] - 0.001 else "partly_paid" if paid else "due"
         r = await db.lease_charges.update_one({"id": cid, "paid": c.get("paid"), "status": c["status"]}, {"$set": {

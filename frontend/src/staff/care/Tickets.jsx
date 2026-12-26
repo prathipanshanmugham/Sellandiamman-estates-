@@ -1,7 +1,7 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { post } from "../../shared/api";
 import { FormDialog, staffFor } from "../../shared/form";
-import { fmtWhen, options } from "../../shared/format";
+import { fmtWhen, options, plural } from "../../shared/format";
 import { useGet, useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { GROUPS, PRIORITY, priorityText, TicketBadge, TypePicker } from "../../shared/tickets";
@@ -35,7 +35,7 @@ export default function Tickets() {
   const n = useGet("/tickets/stats", { at: list.total }).data || {};
   return (
     <div>
-      <PageHeader title="Service requests" sub={n.rated ? `Customers rate our work ${n.avg_rating} out of 5 (${n.rated} ratings).` : "Repairs, cleaning, papers and questions from customers. They read your answers in their portal."}>{can("maintenance", "w") && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-ticket-btn">Log a request</button>}</PageHeader>
+      <PageHeader title="Service requests" sub={n.rated ? `Customers rate our work ${n.avg_rating} out of 5 (${plural(n.rated, "rating")}).` : "Repairs, cleaning, papers and questions from customers. They read your answers in their portal."}>{can("maintenance", "w") && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-ticket-btn">Log a request</button>}</PageHeader>
       <Chips value={f.status} onChange={(status) => set({ status })} testid="tk-status" items={[["active", "Open", n.active], ["new", "New", n.new], ["unread", "Unread", n.unread], ["unanswered", "Not answered yet", n.unanswered], ["overdue", "Late", n.overdue], ["done", "Done", n.done], ["", "All"]]} />
       <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Request, home, person or number" className="sm:!w-80" /><Pick all="Every kind" value={f.category} onChange={(category) => set({ category })} options={types.map((t) => ({ value: t.key, label: `${GROUPS[t.group] || ""}: ${t.label}` }))} className="sm:max-w-xs" /><label className="tap flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.mine} onChange={(e) => set({ mine: e.target.checked ? "true" : "" })} />Only mine</label></Filters>
       <DataTable list={list} testid="tickets-table" to={(t) => `/erp/tickets/${t.id}`} empty="No requests here." columns={[

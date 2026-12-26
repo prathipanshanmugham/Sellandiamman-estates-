@@ -5,6 +5,16 @@ def r2(x):
     return round(float(x or 0) + 0.0, 2)
 
 
+def rupees(v):
+    """₹1,23,456 or ₹1,23,456.50, for messages and lists. PDFs use pdf.inr, because their font has no ₹."""
+    v = r2(v)
+    whole, frac = f"{abs(v):.2f}".split(".")
+    head, tail = whole[:-3], whole[-3:]
+    while len(head) > 2:
+        head, tail = head[:-2], f"{head[-2:]},{tail}"
+    return f"{'-' if v < 0 else ''}₹{f'{head},{tail}' if head else tail}{'' if frac == '00' else f'.{frac}'}"
+
+
 def calc_invoice(lines, gst_rate=0, gst_enabled=False):
     out, sub = [], 0.0
     for ln in lines or []:

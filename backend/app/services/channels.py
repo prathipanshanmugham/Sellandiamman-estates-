@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from fastapi import HTTPException
 
-from app.core.clock import now_iso, today_str
+from app.core.clock import now_iso, say_days, today_str
 from app.core.config import logger
 from app.core.db import db
 from app.core.ids import new_id
@@ -202,7 +202,7 @@ class Sync:
 
     def _dates(self, b, e):
         upd = {"check_in": e["start"], "check_out": e["end"], **_money_after_move(b, e["start"], e["end"], float(self.c.get("commission_pct") or 0))}
-        note = f"Dates changed on {self.label}: {b['check_in']} to {b['check_out']} is now {e['start']} to {e['end']}"
+        note = f"Dates changed on {self.label}: {say_days(b['check_in'], b['check_out'])} is now {say_days(e['start'], e['end'])}"
         return upd, {"$push": {"issues": {"at": now_iso(), "by": SYSTEM["name"], "note": note}}}
 
     async def moved(self, b, e):
@@ -266,7 +266,7 @@ class Sync:
                 await release_nights(b["id"])
                 await drop_cleaning(b["id"])
                 self.out["cancelled"] += 1
-                await notify_roles(ROLES[:1], f"Cancelled on {self.label}: {b['code']}", f"{self.prop['title']} {b['check_in']}", "/erp/short-stay",
+                await notify_roles(ROLES[:1], f"Cancelled on {self.label}: {b['code']}", f"{self.prop['title']}, {say_days(b['check_in'], b['check_out'])}", "/erp/short-stay",
                                    dedupe=f"ical-cancel:{b['id']}:{now_iso()[:10]}", branch_id=self.prop.get("branch_id"))
         if uids or self.by_hand or empty >= GONE_AFTER_EMPTY:
             await db.stay_blocks.delete_many({"channel_id": self.c["id"], "uid": {"$nin": uids}, "end": {"$gte": self.today}})

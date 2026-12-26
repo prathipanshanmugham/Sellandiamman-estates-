@@ -11,8 +11,7 @@ from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, MONTH, contains, given
-from app.documents.pdf import inr
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.rent import period_text
 from app.services import statements as S
 
@@ -60,7 +59,7 @@ async def _statement(sid):
 
 async def _tell_owner(st, title):
     users = await db.users.distinct("id", {"role": "owner", "owner_id": st["owner_id"], "active": True})
-    await notify(users, title, inr(st["net_payable"]), "/owner/statements", dedupe=f"{title}:{st['id']}")
+    await notify(users, title, rupees(st["net_payable"]), "/owner/statements", dedupe=f"{title}:{st['id']}")
 
 
 @router.get("/owners/{oid}/statement")

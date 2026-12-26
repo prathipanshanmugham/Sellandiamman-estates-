@@ -101,7 +101,7 @@ export default function EntryForm({ item, meta, onClose, onDone }) {
           {can("properties") && <div className="sm:w-1/2"><p className="lbl">Belongs to a property</p><Finder kind="property" value={v.property_id} onChange={(id) => f.set("property_id", id)} placeholder="No, the whole company" text="The chosen property" /></div>}
         </fieldset>
         <FormError error={f.error} />
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:justify-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy || read !== "ready"} data-testid="vault-save">{f.busy ? "Saving…" : read === "reading" ? "Reading…" : "Save"}</button></div>
+        <div className="form-end"><button type="button" className="btn-line" onClick={close}>Cancel</button><button className="btn-dark" disabled={f.busy || read !== "ready"} data-testid="vault-save">{f.busy ? "Saving…" : read === "reading" ? "Reading…" : "Save"}</button></div>
       </form>
     </Modal>
   );

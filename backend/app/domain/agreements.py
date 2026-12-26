@@ -340,8 +340,13 @@ TEMPLATES = {
 }
 
 
+def nice_title(text):
+    """RENTAL AGREEMENT -> Rental Agreement; small words stay small."""
+    return " ".join(w if i and w in ("and", "for", "of", "to", "or") else w.title() for i, w in enumerate(text.lower().split(" ")))
+
+
 def template_list():
-    return [{"key": k, "title": t["title"].title(), "subtitle": t["subtitle"], "group": t["group"], "summary": t["summary"],
+    return [{"key": k, "title": nice_title(t["title"]), "subtitle": t["subtitle"], "group": t["group"], "summary": t["summary"],
              "parties": [p[1] for p in t["parties"]], "sources": t["sources"], "fields": t["fields"]} for k, t in TEMPLATES.items()]
 
 

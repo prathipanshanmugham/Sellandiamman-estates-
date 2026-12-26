@@ -6,14 +6,14 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.clock import now_iso, today_ist, today_str
+from app.core.clock import now_iso, say_days, today_ist, today_str
 from app.core.db import db
 from app.core.notify import notify_roles
 from app.core.security import rate_limit
 from app.core.text import DATE, normalize_phone
 from app.domain import ical
 from app.domain.listings import is_public
-from app.domain.money import r2
+from app.domain.money import r2, rupees
 from app.domain.stays import LIVE, MAX_NIGHTS, pricing_of
 from app.services.human import verify_human
 from app.services.leads import create_lead
@@ -131,15 +131,15 @@ async def stay_request(body: StayRequestIn, request: Request):
         return {"ok": True, "reference": again["code"], "nights": q["nights"], "estimate": q["total"]}
     lead, _ = await create_lead({"name": name, "phone": phone, "email": body.email, "source": "website", "interest": "short_stay", "customer_type": "guest",
                                  "property_id": p["id"], "branch_id": p.get("branch_id"), "assigned_to": p.get("assigned_manager"),
-                                 "requirements": f"Stay {body.check_in} to {body.check_out}, {body.guests} guests. {body.message or ''}".strip(),
+                                 "requirements": f"Stay {say_days(body.check_in, body.check_out)}, {body.guests} guests. {body.message or ''}".strip(),
                                  "marketing_consent": body.marketing_consent, "preferred_contact": "whatsapp"},
-                                None, f"Stay request on the website: {body.check_in} to {body.check_out} ({q['nights']} nights)")
+                                None, f"Stay request on the website: {say_days(body.check_in, body.check_out)} ({q['nights']} nights)")
     bk = await make_booking(BookingIn(property_id=p["id"], guest_name=name, guest_phone=phone, guest_email=body.email, guests=body.guests,
                                       check_in=body.check_in, check_out=body.check_out, nightly_rate=q["avg_rate"],
                                       room_total=r2(q["room"] - q["discount"] + q["extra_guests"]), cleaning_fee=q["cleaning_fee"], platform="website",
                                       platform_fee=0, notes=body.message),
                             None, "requested", "website", {"lead_id": lead["id"], "quote_total": q["total"]})
     await notify_roles(["shortstay_ops", "branch_manager"], f"Stay request: {p['title']}",
-                       f"{name} · {body.check_in} to {body.check_out} · {body.guests} guests · about ₹{q['total']:,.0f}",
+                       f"{name} · {say_days(body.check_in, body.check_out)} · {body.guests} guests · about {rupees(q['total'])}",
                        f"/erp/short-stay?booking={bk['id']}", dedupe=f"stayreq:{bk['id']}", branch_id=p.get("branch_id"))
     return {"ok": True, "reference": bk["code"], "nights": q["nights"], "estimate": q["total"]}
