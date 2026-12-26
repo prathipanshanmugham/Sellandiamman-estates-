@@ -325,9 +325,5 @@ async def anonymise_lead(lid: str, body: AnonymiseIn, user=Depends(require("lead
 async def convert_lead(lid: str, body: ConvertIn, user=Depends(require("deals", "w"))):
     lead = await get_scoped("leads", "leads", user, lid)
     prop = await db.properties.find_one({"id": body.property_id}, {"_id": 0, "title": 1}) or {}
-    deal = await create_deal({"property_id": body.property_id, "deal_type": body.deal_type, "title": f"{lead['name']} – {prop.get('title', '')}",
+    return await create_deal({"property_id": body.property_id, "deal_type": body.deal_type, "title": f"{lead['name']} – {prop.get('title', '')}",
                               "buyer_name": lead["name"], "buyer_phone": lead.get("phone"), "assigned_to": lead.get("assigned_to")}, user, lead)
-    if lead["stage"] not in ("negotiation", "won"):
-        await set_stage(lead, "negotiation", user)
-    await add_activity(lid, "deal", f"Deal {deal['code']} opened", user)
-    return deal

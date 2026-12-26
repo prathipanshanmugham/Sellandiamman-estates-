@@ -41,8 +41,16 @@ async def save_upload(file: UploadFile, allowed=DOC_TYPES, max_bytes=10 * 1024 *
             "original_name": re.sub(r"[^\w.\- ]", "_", file.filename or "file")[:120]}
 
 
+def _link(doc_id, user_id, kind, minutes):
+    token = jwt.encode({"doc": doc_id, "uid": user_id, "typ": kind, "exp": now() + timedelta(minutes=minutes)}, JWT_SECRET, algorithm=JWT_ALG)
+    return f"/api/files/{token}"
+
+
 def file_link(doc_id, user_id):
     """A link that opens one document for five minutes."""
-    token = jwt.encode({"doc": doc_id, "uid": user_id, "typ": "file", "exp": now() + timedelta(minutes=LINK_MINUTES)},
-                       JWT_SECRET, algorithm=JWT_ALG)
-    return {"url": f"/api/files/{token}", "expires_in": LINK_MINUTES * 60}
+    return {"url": _link(doc_id, user_id, "file", LINK_MINUTES), "expires_in": LINK_MINUTES * 60}
+
+
+def preview_link(doc_id, user_id):
+    """A small picture of a photo that is not on the website, for the page the person has open."""
+    return _link(doc_id, user_id, "preview", 60)

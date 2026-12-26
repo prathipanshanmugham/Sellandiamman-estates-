@@ -1,13 +1,19 @@
 import sys
 from datetime import date
 from pathlib import Path
+
 import pytest
+from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.core.clock import ist_day, moments_between  # noqa: E402
+from app.core.text import csv_cell, normalize_phone  # noqa: E402
+from app.domain import ical  # noqa: E402
 from app.domain.commission import calc_commission  # noqa: E402
-from app.domain.listings import can_transition  # noqa: E402
+from app.domain.listings import can_transition, comparable, geo_fields  # noqa: E402
 from app.domain.money import calc_invoice  # noqa: E402
-from app.domain.rent import calc_owner_statement  # noqa: E402
+from app.domain.rent import add_paid, allocate, build_schedule, calc_owner_statement, rent_position, unpaid_from  # noqa: E402
+from app.domain.returns import split_pro_rata  # noqa: E402
 from app.domain.stays import calc_shortstay, ranges_overlap  # noqa: E402
 
 
@@ -57,7 +63,8 @@ def test_shortstay_separation():
 
 def test_owner_statement():
     r = calc_owner_statement([{"amount": 16000, "fee_pct": 8}], [{"amount": 1200}])
-    assert r == {"rent_collected": 16000, "management_fee": 1280, "expenses": 1200, "charges_collected": 0, "net_payable": 13520}
+    assert r == {"rent_collected": 16000, "management_fee": 1280, "expenses": 1200, "charges_collected": 0, "owner_paid": 0, "stay_income": 0,
+                 "brought_forward": 0, "net_payable": 13520}
     # bills collected from the tenant for the owner (EB, water) are passed on in full; no fee is taken on them
     r = calc_owner_statement([{"amount": 16000, "fee_pct": 8}], [{"amount": 1200}], [{"amount": 1850.5}])
     assert r["charges_collected"] == 1850.5 and r["management_fee"] == 1280 and r["net_payable"] == 15370.5
@@ -73,3 +80,72 @@ def test_property_workflow():
 def test_overlap():
     assert ranges_overlap("2026-01-01", "2026-01-05", "2026-01-04", "2026-01-06")
     assert not ranges_overlap("2026-01-01", "2026-01-05", "2026-01-05", "2026-01-06")
+
+
+# ---------------- Rent ----------------
+def test_rent_schedule_and_what_is_owed():
+    s = build_schedule("2026-04-16", "2027-04-15", 30000, 5, 10, 12)
+    assert [x["period"] for x in s][:2] == ["2026-04", "2026-05"] and s[0]["amount"] == 15000 and len(s) == 13
+    assert sum(x["amount"] for x in s) == 12 * 30000, "from the 16th to the 15th is exactly twelve months"
+    two = {x["period"]: x["amount"] for x in build_schedule("2026-04-16", "2028-04-15", 30000, 5, 10, 12)}
+    assert two["2027-04"] == 31500 and two["2027-05"] == 33000 and sum(two.values()) == 12 * 30000 + 12 * 33000
+    pos = rent_position(s, "2026-05-20")
+    assert pos["arrears"] == 45000 and pos["next_due"]["period"] == "2026-06"
+
+
+def test_rent_goes_to_the_oldest_month_first():
+    s = build_schedule("2026-01-01", "2026-12-31", 1000, 5)
+    assert allocate(s, 2500) == [("2026-01", 1000), ("2026-02", 1000), ("2026-03", 500)]
+    assert allocate(s, 500, "2026-06") == [("2026-06", 500)]
+    s = add_paid(s, [("2026-01", 1000)])
+    assert unpaid_from(s) == s[1]["due_date"]
+    with pytest.raises(ValueError):
+        allocate(s, 1_000_000)
+
+
+def test_every_rupee_is_kept_when_shared():
+    parts = split_pro_rata(100, [({"id": i}, w) for i, w in enumerate((1, 1, 1))])
+    assert round(sum(a for _, a in parts), 2) == 100
+    parts = split_pro_rata(255000.01, [({"id": i}, w) for i, w in enumerate((4e6, 5e6, 3e6))])
+    assert round(sum(a for _, a in parts), 2) == 255000.01
+
+
+# ---------------- Prices, places, calendars ----------------
+def test_prices_compare_like_with_like():
+    a = comparable({"price": 2000, "price_unit": "per_sqft", "category": "land", "transaction": "sale", "plot_area": 2, "area_unit": "cents"})
+    b = comparable({"price": 40, "price_unit": "per_sqft", "category": "shop", "transaction": "rent", "built_area": 500, "area_unit": "sq.ft"})
+    assert round(a["compare_price"]) == round(2000 * 871.2) and b["compare_price"] == 20000
+
+
+def test_approximate_pin_is_near_but_never_exact_and_always_the_same():
+    geo = {"lat": 11.341, "lng": 77.7171}
+    one, two = geo_fields("p1", geo, "approximate"), geo_fields("p1", geo, "approximate")
+    assert (one["public_lat"], one["public_lng"]) == (two["public_lat"], two["public_lng"])
+    away = (((one["public_lat"] - 11.341) * 111000) ** 2 + ((one["public_lng"] - 77.7171) * 111000 * 0.98) ** 2) ** 0.5
+    assert 120 < away < 400
+    assert geo_fields("p1", geo, "exact")["public_lat"] == 11.341 and geo_fields("p1", geo, "hidden")["public_lat"] is None
+
+
+def test_calendar_text():
+    text = ical.build("Home", [{"uid": "a", "start": "2026-05-01", "end": "2026-05-03", "summary": "Reserved; ₹, 100%"}])
+    e = ical.parse(text)[0]
+    assert (e["start"], e["end"], e["summary"]) == ("2026-05-01", "2026-05-03", "Reserved; ₹, 100%") and ical.is_ours(e["uid"])
+    assert all(len(line.encode()) <= 75 for line in text.split("\r\n"))
+    assert ical.parse("BEGIN:VEVENT\nDTSTART:20260501T220000Z\nDURATION:P1W\nEND:VEVENT")[0]["start"] == "2026-05-02", "the day in India"
+
+
+def test_days_are_indian_days():
+    assert ist_day("2026-03-31T20:00:00+00:00") == "2026-04-01"
+    assert moments_between("2026-04-01", "2026-04-30")["$gte"].startswith("2026-03-31T18:30")
+
+
+def test_phone_numbers():
+    assert normalize_phone("098765 43210") == normalize_phone("+91-98765-43210") == "+919876543210"
+    assert normalize_phone("+65 6123 4567") == "+6561234567"
+    for bad in ("12345", "abcdefghij", "+91 12345"):
+        with pytest.raises(HTTPException):
+            normalize_phone(bad)
+
+
+def test_formulas_in_exports_are_harmless():
+    assert csv_cell("=1+1").startswith("'") and csv_cell("+919876543210") in ("'+919876543210", "+919876543210") and csv_cell("Plain") == "Plain"

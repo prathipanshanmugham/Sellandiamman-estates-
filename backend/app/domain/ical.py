@@ -1,5 +1,6 @@
 """Reading and writing iCal calendars (Airbnb, Booking.com and others)."""
-from datetime import date, datetime, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 
 from app.core.clock import IST
 
@@ -34,6 +35,12 @@ def _to_date(v):
     return None
 
 
+def _length(v):
+    """Nights in a DURATION such as P2D or P1W; at least one."""
+    m = re.match(r"^\+?P(?:(\d{1,3})W)?(?:(\d{1,3})D)?", v.strip().upper())
+    return max(1, 7 * int(m.group(1) or 0) + int(m.group(2) or 0)) if m else 1
+
+
 def parse(text, limit=2000):
     """Returns [{uid, start, end, summary, description, status}] for each VEVENT with valid dates."""
     events, cur = [], None
@@ -45,8 +52,7 @@ def parse(text, limit=2000):
             if cur is not None:
                 s, e = cur.get("DTSTART"), cur.get("DTEND")
                 if s and not e:
-                    from datetime import timedelta
-                    e = s + timedelta(days=1)
+                    e = s + timedelta(days=cur.get("DURATION") or 1)
                 if s and e and e > s:
                     events.append({"uid": cur.get("UID") or f"{s}-{e}", "start": s.isoformat(), "end": e.isoformat(),
                                    "summary": cur.get("SUMMARY") or "", "description": cur.get("DESCRIPTION") or "",
@@ -61,6 +67,8 @@ def parse(text, limit=2000):
         name = head.split(";", 1)[0].upper()
         if name in ("DTSTART", "DTEND"):
             cur[name] = _to_date(value)
+        elif name == "DURATION":
+            cur[name] = _length(value)
         elif name in ("UID", "SUMMARY", "DESCRIPTION", "STATUS"):
             cur[name] = _unescape(value)[:500]
     return events

@@ -79,7 +79,7 @@ async def update_user(uid: str, body: UserPatch, user=Depends(require("users", "
     if "reports_to" in upd:
         upd["reports_to"] = await check_manager(uid, upd["reports_to"])
     if uid == user["id"] and (upd.get("active") is False or upd.get("role", user["role"]) != user["role"]):
-        raise HTTPException(400, "You cannot deactivate or change the role of your own account")
+        raise HTTPException(422, "You cannot deactivate or change the role of your own account")
     active = upd.pop("active", None)
     if upd:
         await db.users.update_one({"id": uid}, {"$set": upd})

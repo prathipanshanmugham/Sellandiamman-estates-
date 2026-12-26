@@ -74,6 +74,8 @@ async def change_work_order(wo, data, user):
     cost, done_on = data.pop("actual_cost", None), data.pop("completed_on", None)
     if st == wo["status"]:
         st = None
+    if st != "completed" and any(v is not None and v != wo.get(k) for k, v in (("actual_cost", cost), ("completed_on", done_on))):
+        raise HTTPException(422, "The cost is entered when the job is finished. To correct it, reopen the job first.")
     if data and wo["status"] in (*DONE, "cancelled") and st not in ("in_progress", "open"):
         raise HTTPException(422, "This job is finished. Reopen it to change its details.")
     if "vendor_id" in data:

@@ -56,7 +56,7 @@ UNIQUE = {
     "booking_nights": [("property_id", "night")], "tickets": ["code"], "stay_channels": ["export_token"], "ai_agents": ["key_hash"],
 }
 # Kept for a while, then removed by the database: {collection: (field, seconds)}
-EXPIRE = {"sessions": ("expires_at", 0), "password_reset_tokens": ("expires_at", 0), "request_keys": ("at", 400 * DAY)}
+EXPIRE = {"sessions": ("expires_at", 0), "password_reset_tokens": ("expires_at", 0), "request_keys": ("at", 400 * DAY), "form_keys": ("at", 2 * DAY)}
 # Rules of earlier versions that would now be in the way.
 OUTDATED = {"users": ["email_1"]}
 

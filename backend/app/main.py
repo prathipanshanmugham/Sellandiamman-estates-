@@ -16,6 +16,7 @@ from app.api import ROUTERS
 from app.core.config import SITE_URL, logger
 from app.core.db import client, db
 from app.core.errors import AlreadyThere
+from app.core.once import OncePerForm
 from app.jobs import scheduler
 from app.services import vault
 from app.setup.core import seed
@@ -96,6 +97,7 @@ async def already_there(_request, e):
 
 for r in ROUTERS:
     app.include_router(r, prefix="/api")
+app.add_middleware(OncePerForm)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=ALLOWED_ORIGINS, allow_methods=["*"],
                    allow_headers=["*"])

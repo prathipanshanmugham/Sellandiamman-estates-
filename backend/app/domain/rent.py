@@ -32,17 +32,20 @@ def _months_since(start, day):
 
 
 def build_schedule(start, end, rent, due_day, esc_pct=0, esc_months=0):
-    """One line per calendar month from start to end. Part months are charged by the day, in whole rupees."""
+    """One line per calendar month from start to end. Part months are charged by the day, in whole rupees; so is a month
+    in which the rent goes up (from the same day of the month as the lease began)."""
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     out, month = [], start[:7]
+
+    def rate(day):
+        steps = max(0, _months_since(first, day)) // esc_months if esc_months and esc_pct else 0
+        return round(rent * (1 + esc_pct / 100) ** steps) if steps else rent
     while month <= end[:7]:
         y, m = int(month[:4]), int(month[5:7])
         days = monthrange(y, m)[1]
         frm, to = max(first, date(y, m, 1)), min(last, date(y, m, days))
-        steps = max(0, _months_since(first, frm)) // esc_months if esc_months and esc_pct else 0
-        full = round(rent * (1 + esc_pct / 100) ** steps) if steps else rent
-        stayed = (to - frm).days + 1
-        amount = full if stayed == days else round(full * stayed / days)
+        daily = [rate(date(y, m, d)) for d in range(frm.day, to.day + 1)]
+        amount = daily[0] if len(daily) == days and daily[0] == daily[-1] else round(sum(daily) / days)
         due = max(date(y, m, min(due_day, days)), frm)
         out.append({"period": month, "due_date": due.isoformat(), "amount": r2(amount), "paid": 0.0})
         month = add_month(month)

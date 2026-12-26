@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.access import can, get_scoped, is_scoped, require, scope
 from app.core.audit import audit
-from app.core.clock import now_iso
+from app.core.clock import ist_day, now_iso
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.notify import notify
@@ -21,6 +21,7 @@ from app.services import deals as D
 from app.services.approvals import ask_approval
 from app.services.invoices import create_invoice_doc
 from app.services.leads import add_activity
+from app.services.people import check_assignee
 
 router = APIRouter()
 TYPE = r"^(sale|rent|lease)$"
@@ -130,11 +131,9 @@ async def create_deal(body: DealIn, user=Depends(require("deals", "w"))):
     lead = await get_scoped("leads", "leads", user, body.lead_id) if body.lead_id else None
     if is_scoped(user, "deals"):
         data["assigned_to"] = user["id"]
-    d = await D.create_deal(data, user, lead)
-    if lead:
-        await db.leads.update_one({"id": lead["id"]}, {"$set": {"stage": "negotiation", "updated_at": now_iso()}})
-        await add_activity(lead["id"], "stage_change", f"Deal {d['code']} opened", user)
-    return d
+    else:
+        await check_assignee(data.get("assigned_to"), "deals", "deals")
+    return await D.create_deal(data, user, lead)
 
 
 @router.post("/deals/commission-preview")
@@ -163,6 +162,8 @@ async def update_deal(did: str, body: DealPatch, user=Depends(require("deals", "
     upd = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in clear}
     if is_scoped(user, "deals"):
         upd.pop("assigned_to", None)
+    elif upd.get("assigned_to") and upd["assigned_to"] != d.get("assigned_to"):
+        await check_assignee(upd["assigned_to"], "deals", "deals")
     if upd.get("buyer_phone"):
         upd["buyer_phone"] = normalize_phone(upd["buyer_phone"])
     if upd.get("stage") in ("agreement", "closing") and not d.get("agreed_value"):
@@ -262,7 +263,7 @@ async def deal_pdf(did: str, user=Depends(require("deals", "r"))):
     pdf = make_pdf(f"Deal Summary {d['code']}", await get_settings(),
                    [("Deal", d["title"]), ("Type", d["deal_type"]), ("Stage", d["stage"]), ("Commission payer", c.get("payer", "-")),
                     ("Commission", how.get(rule.get("type"), "-"))],
-                   ["Date", "Party", "Offer", "Status"], [[o["at"][:10], o["party"], inr(o["amount"]), o["status"]] for o in d.get("offers", [])],
+                   ["Date", "Party", "Offer", "Status"], [[ist_day(o["at"]), o["party"], inr(o["amount"]), o["status"]] for o in d.get("offers", [])],
                    [("Agreed value", inr(d.get("agreed_value"))), ("Gross commission", inr(c.get("gross"))),
                     ("Shares payable", inr(c.get("splits_total"))), ("Company net commission", inr(c.get("company_net")))],
                    "Property value is shown for reference only; company revenue is the commission.")

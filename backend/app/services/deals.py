@@ -16,6 +16,7 @@ from app.documents.pdf import inr
 from app.domain.commission import calc_commission, default_checklist
 from app.domain.money import r2
 from app.services.customers import link_customer
+from app.services.leads import add_activity, set_stage
 from app.services.ledger import post_ledger
 from app.services.properties import follow_deal
 
@@ -55,6 +56,10 @@ async def create_deal(data, user, lead=None):
         c = await link_customer("deals", d["id"], {"name": d["buyer_name"], "phone": d["buyer_phone"], "types": ["buyer"], "source": "deal",
                                                    "branch_id": d["branch_id"], "rm_id": d["assigned_to"]}, user)
         d["customer_id"] = c and c["id"]
+    if lead:
+        await add_activity(lead["id"], "deal", f"Deal {d['code']} opened for {d['property_code']}", user)
+        if lead["stage"] != "won":
+            await set_stage(lead, "negotiation", user)
     await audit(user, "deal_created", "deals", d["id"])
     return d
 
@@ -105,7 +110,8 @@ async def pay_split(d, index, reference, day, user):
     if d["stage"] != "won" or not 0 <= index < len(splits):
         raise HTTPException(422, "Shares are paid once the deal is closed")
     s = splits[index]
-    r = await db.deals.update_one({"id": d["id"], f"commission.splits.{index}.paid_on": {"$in": [None]}}, {
+    # "exists", not "is empty": inside a list, a check for empty is true as soon as the path can be read another way
+    r = await db.deals.update_one({"id": d["id"], f"commission.splits.{index}.paid_on": {"$exists": False}}, {
         "$set": {f"commission.splits.{index}.paid_on": day or today_str(), f"commission.splits.{index}.paid_reference": reference},
         "$push": {"history": event(user, f"{inr(s['amount'])} paid to {s['party']}, ref {reference}")}})
     if not r.modified_count:
@@ -137,8 +143,7 @@ async def close_deal(d, user):
         await post_ledger("commission_payable", "in", s["amount"], "deal", d["id"], f"{s['kind'].replace('_', ' ')} share due to {s['party']} ({d['code']})",
                           user, s["party"], branch_id=d.get("branch_id"))
     await follow_deal(d["property_id"], {"status": "closed", "closed_as": CLOSED_AS[d["deal_type"]]})
-    if d.get("lead_id"):
-        await db.leads.update_one({"id": d["lead_id"]}, {"$set": {"stage": "won", "closed_at": now_iso(), "next_follow_up": None, "updated_at": now_iso()}})
+    await _move_lead(d, "won", user)
     await _end_other_deals(d, user)
     await audit(user, "deal_closed", "deals", d["id"], {"commission": c["gross"]})
     await notify_roles(["director", "accountant"], f"Deal closed: {d['code']}", f"Commission earned {inr(c['gross'])}", f"/erp/deals/{d['id']}",
@@ -146,13 +151,21 @@ async def close_deal(d, user):
     return r2(c["gross"])
 
 
+async def _move_lead(d, stage, user, only_from=None):
+    lead = await db.leads.find_one({"id": d["lead_id"], "deleted": {"$ne": True}}, {"_id": 0}) if d.get("lead_id") else None
+    if lead and (not only_from or lead["stage"] == only_from):
+        await set_stage(lead, stage, user)
+
+
 async def _end_other_deals(d, user):
     """The property is gone: other open deals on it cannot go ahead."""
     why = f"The property was {CLOSED_AS[d['deal_type']]} through {d['code']}"
     for o in await db.deals.find({"property_id": d["property_id"], "id": {"$ne": d["id"]}, "stage": {"$in": list(OPEN)}, "deleted": {"$ne": True}},
-                                 {"_id": 0, "id": 1, "code": 1, "assigned_to": 1}).to_list(50):
+                                 {"_id": 0, "id": 1, "code": 1, "assigned_to": 1, "lead_id": 1}).to_list(50):
         await db.deals.update_one({"id": o["id"]}, {"$set": {"stage": "cancelled", "cancel_reason": why},
                                                     "$push": {"history": event(user, f"Cancelled: {why}", "This property is no longer available")}})
+        if o.get("lead_id") != d.get("lead_id"):
+            await _move_lead(o, "matched", user, only_from="negotiation")
         await notify([o["assigned_to"]], f"{o['code']} ended", why, f"/erp/deals/{o['id']}", dedupe=f"dealend:{o['id']}")
 
 
@@ -164,6 +177,5 @@ async def call_off(d, status, reason, user):
         raise HTTPException(422, "Deal is already closed")
     if status == "cancelled":
         await release_listing(d)
-        if d.get("lead_id"):  # the enquiry goes on: the customer may still want another property
-            await db.leads.update_one({"id": d["lead_id"], "stage": {"$in": ["negotiation"]}}, {"$set": {"stage": "matched", "updated_at": now_iso()}})
+        await _move_lead(d, "matched", user, only_from="negotiation")  # the enquiry goes on: the customer may still want another property
     await audit(user, f"deal_{status}", "deals", d["id"], {"reason": reason})

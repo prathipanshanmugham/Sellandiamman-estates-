@@ -13,7 +13,7 @@ from app.core.audit import audit
 from app.core.clock import now_iso, today_ist, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
-from app.core.once import only_once
+from app.core.once import one_at_a_time, only_once
 from app.core.paging import Page, find_page, paging
 from app.core.text import DATE, MONTH, contains, given, normalize_phone
 from app.documents.pdf import inr
@@ -158,7 +158,7 @@ async def create_lease(body: LeaseIn, user=Depends(require("leases", "w"))):
     if prop.get("transaction") == "short_stay":
         raise HTTPException(422, "This home is let for short stays. Change it to rent or lease first.")
     phone = normalize_phone(body.tenant_phone)
-    async with only_once(f"lease:{prop['id']}", "Another lease for this property is being saved. Please try again."):
+    async with one_at_a_time(f"lease:{prop['id']}"):
         clash = await db.leases.find_one({"property_id": prop["id"], "status": "active", "start_date": {"$lte": body.end_date},
                                           "end_date": {"$gte": body.start_date}}, {"_id": 0, "code": 1})
         if clash:
@@ -172,7 +172,6 @@ async def create_lease(body: LeaseIn, user=Depends(require("leases", "w"))):
                                             body.escalation_every_months)),
                  "created_by": user["id"], "created_at": now_iso()}
         await db.leases.insert_one(dict(lease))
-    await db.request_keys.delete_one({"_id": f"lease:{prop['id']}"})
     # a let home leaves the website: nobody should enquire about it
     upd = {"occupancy": "occupied", "service_type": "management"}
     if prop["status"] in ("published", "under_offer", "ready_to_market"):

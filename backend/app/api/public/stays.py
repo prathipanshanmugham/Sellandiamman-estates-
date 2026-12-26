@@ -12,6 +12,7 @@ from app.core.notify import notify_roles
 from app.core.security import rate_limit
 from app.core.text import DATE, normalize_phone
 from app.domain import ical
+from app.domain.listings import is_public
 from app.domain.money import r2
 from app.domain.stays import LIVE, MAX_NIGHTS, pricing_of
 from app.services.human import verify_human
@@ -20,7 +21,6 @@ from app.services.stays import BookingIn, blocked_by, make_booking, quote_stay
 
 router = APIRouter()
 
-SHOWN = {"transaction": "short_stay", "status": {"$in": ["published", "under_offer"]}, "deleted": {"$ne": True}}
 TAKEN = ["confirmed", "checked_in", "conflict"]
 DAYS_AHEAD = 365  # how far ahead a guest can ask for dates on the website
 
@@ -44,7 +44,7 @@ async def export_ics(token: str):
 
 
 async def _home(listing_id):
-    p = await db.properties.find_one({"listing_id": listing_id, **SHOWN}, {"_id": 0})
+    p = await db.properties.find_one({**is_public(), "listing_id": listing_id, "transaction": "short_stay"}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Listing not found")
     return p

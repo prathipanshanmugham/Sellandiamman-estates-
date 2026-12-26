@@ -18,6 +18,7 @@ from app.core.text import DATE, contains, given, same_text
 from app.domain.listings import CATEGORIES, RESTRICTED_FOR_MARKETING, can_transition, comparable, geo_fields, sqft
 from app.services import catalogue
 from app.services import properties as P
+from app.services.media import forget, media_id
 from app.services.people import check_assignee
 from app.services.places import branch_for_place, ensure_place, place_names
 
@@ -208,7 +209,7 @@ async def get_prop(pid: str, user=Depends(require("properties", "r"))):
     if can(user, "deals", "r"):
         p["deals"] = await db.deals.find({**mine, "deleted": {"$ne": True}, **reach(user, "deals")},
                                          {"_id": 0, "id": 1, "code": 1, "title": 1, "stage": 1}).sort("created_at", -1).to_list(20)
-    p["photos"], p["next"], p["blockers"] = await P.photos_of(p), P.next_steps(user, p), await P.blockers(p)
+    p["photos"], p["next"], p["blockers"] = await P.photos_of(p, user), P.next_steps(user, p), await P.blockers(p)
     p["area_sqft"] = p.get("area_sqft") or sqft(p.get("built_area") or p.get("plot_area"), p.get("area_unit"))
     return view_for(user, p)
 
@@ -276,7 +277,7 @@ async def add_photos(pid: str, files: List[UploadFile] = File(...), user=Depends
         await notify_roles(["marketing", "branch_manager"], f"Photos to approve: {p['code']}", f"{p['title']} · {len(out)} new", f"/erp/properties/{pid}",
                            dedupe=f"photos:{pid}:{today_str()}", branch_id=p.get("branch_id"))
     await audit(user, "photos_added", "properties", pid, {"count": len(out), "live": live})
-    return {"added": len(out), "live": live, "photos": await P.photos_of(await get_scoped("properties", "properties", user, pid))}
+    return {"added": len(out), "live": live, "photos": await P.photos_of(await get_scoped("properties", "properties", user, pid), user)}
 
 
 @router.put("/properties/{pid}/photos")
@@ -286,7 +287,7 @@ async def order_photos(pid: str, body: PhotoOrder, user=Depends(require("propert
     p = await get_scoped("properties", "properties", user, pid)
     gone = await P.arrange_photos(p, body.images)
     await audit(user, "photos_arranged", "properties", pid, {"removed": len(gone)})
-    return {"photos": await P.photos_of(await get_scoped("properties", "properties", user, pid))}
+    return {"photos": await P.photos_of(await get_scoped("properties", "properties", user, pid), user)}
 
 
 @router.delete("/properties/{pid}/photos/{did}")
@@ -297,7 +298,8 @@ async def delete_photo(pid: str, did: str, user=Depends(require("properties", "r
                                       {"$set": {"is_latest": False, "public_approved": False, "removed_at": now_iso(), "removed_by": user["id"]}})
     if not r.matched_count:
         raise HTTPException(404, "Photo not found")
-    await P.save(p, {"images": [u for u in p.get("images") or [] if P.media_id(u) != did]})
+    await P.save(p, {"images": [u for u in p.get("images") or [] if media_id(u) != did]})
+    forget(did)
     await audit(user, "photo_removed", "properties", pid, {"photo": did})
     return {"ok": True}
 

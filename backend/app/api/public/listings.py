@@ -6,15 +6,14 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from app.core.config import ROOT, SITE_URL, UPLOAD_DIR
-from app.core.db import db
+from app.core.config import ROOT, SITE_URL
 from app.core.images import SHARE, sized
 from app.core.security import rate_limit
 from app.core.settings import get_settings
 from app.documents.pdf import inr, make_brochure
 from app.domain.listings import price_suffix, public_view
 from app.services import catalogue, website
-from app.services.properties import media_id
+from app.services.media import media_id, public_file
 
 router = APIRouter()
 # Website's /public folder, when it sits next to the backend (development); used for sample listing photos in brochures.
@@ -43,8 +42,8 @@ async def detail(listing_id: str):
 async def _photo_path(p):
     for u in p.get("images") or []:
         if media_id(u):
-            d = await db.documents.find_one({"id": media_id(u), "public_approved": True}, {"_id": 0, "stored_name": 1})
-            if d and (UPLOAD_DIR / d["stored_name"]).exists():
+            d = await public_file(media_id(u))
+            if d:
                 return (await sized(d["stored_name"], SHARE))[0]
         elif u.startswith("/images/") and ".." not in u and (STATIC_DIR / u.lstrip("/")).exists():
             return STATIC_DIR / u.lstrip("/")  # sample photos shipped with the website

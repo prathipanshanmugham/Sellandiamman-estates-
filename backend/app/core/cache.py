@@ -7,7 +7,7 @@ import time
 class Cache:
     def __init__(self, seconds, size=2000):
         self.seconds, self.size = seconds, size
-        self._data, self._locks = {}, {}
+        self._data, self._locks, self._version = {}, {}, 0
 
     def get(self, key):
         hit = self._data.get(key)
@@ -23,9 +23,11 @@ class Cache:
         return value
 
     def drop(self, key):
+        self._version += 1
         self._data.pop(key, None)
 
     def clear(self):
+        self._version += 1
         self._data.clear()
 
     async def fetch(self, key, load):
@@ -37,7 +39,13 @@ class Cache:
         try:
             async with lock:
                 hit = self.get(key)
-                return hit if hit is not None else self.put(key, await load())
+                if hit is not None:
+                    return hit
+                version = self._version
+                value = await load()
+                if version == self._version:  # not when something changed while it was being read
+                    self.put(key, value)
+                return value
         finally:
             if not lock.locked():
                 self._locks.pop(key, None)

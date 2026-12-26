@@ -1,15 +1,15 @@
 """Properties: saving a change everywhere it matters, photos, and what stands between a listing and the website."""
-import re
 
 from fastapi import HTTPException
 
 from app.core.access import can
 from app.core.clock import now_iso, today_str
 from app.core.db import db
+from app.core.files import preview_link
 from app.domain.listings import PROPERTY_FLOW, comparable
 from app.services import catalogue
+from app.services.media import MEDIA, forget, media_id
 
-MEDIA = "/api/public/media/"
 PRICE_FIELDS = ("price", "price_unit", "category", "built_area", "plot_area", "area_unit")
 LET = ("rent", "lease")
 
@@ -106,12 +106,7 @@ def next_steps(user, p):
 
 
 # ---------------- Photos ----------------
-def media_id(url):
-    m = re.match(rf"^{MEDIA}([\w-]+)$", url or "")
-    return m.group(1) if m else None
-
-
-async def photos_of(p):
+async def photos_of(p, user):
     """Photos on the website in their order, then the ones waiting for approval."""
     docs = await db.documents.find({"entity_type": "property", "entity_id": p["id"], "doc_type": "photo", "is_latest": True},
                                    {"_id": 0, "id": 1, "original_name": 1, "uploaded_by_name": 1, "created_at": 1, "public_approved": 1, "size": 1}).to_list(300)
@@ -119,13 +114,15 @@ async def photos_of(p):
     for url in p.get("images") or []:
         d = by_id.pop(media_id(url), None)
         live.append({"url": url, "id": d and d["id"], "name": (d or {}).get("original_name"), "live": True})
-    waiting = [{"id": d["id"], "url": None, "name": d["original_name"], "by": d.get("uploaded_by_name"), "live": False} for d in by_id.values()]
+    waiting = [{"id": d["id"], "url": preview_link(d["id"], user["id"]), "name": d["original_name"], "by": d.get("uploaded_by_name"), "live": False}
+               for d in by_id.values()]
     return live + waiting
 
 
 async def approve_photo(d):
     """Puts one uploaded photo on the website."""
     await db.documents.update_one({"id": d["id"]}, {"$set": {"public_approved": True}})
+    forget(d["id"])
     await db.properties.update_one({"id": d["entity_id"]}, {"$addToSet": {"images": f"{MEDIA}{d['id']}"}, "$set": {"updated_at": now_iso()}})
     catalogue.changed()
 
@@ -139,5 +136,6 @@ async def arrange_photos(p, urls):
     gone = [media_id(u) for u in have if u not in urls]
     if any(gone):
         await db.documents.update_many({"id": {"$in": [g for g in gone if g]}}, {"$set": {"public_approved": False}})
+        forget(*[g for g in gone if g])
     await save(p, {"images": urls})
     return gone
