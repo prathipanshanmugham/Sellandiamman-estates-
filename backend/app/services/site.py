@@ -17,8 +17,9 @@ def clean_text(v, n=300):
 
 
 def clean_image(v):
+    """Our own pictures only: the website tells browsers not to load any from elsewhere."""
     v = clean_text(v, 300)
-    return v if (v.startswith("/images/") or v.startswith("/api/public/media/") or v.startswith("https://")) else ""
+    return v if v.startswith(("/images/", "/api/public/media/")) else ""
 
 
 def clean(c):

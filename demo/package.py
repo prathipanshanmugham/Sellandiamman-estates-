@@ -1,10 +1,7 @@
-"""Packages the preview build (demo/build/site) as a hosted artifact page in demo/build/artifact.
+"""Packs the preview build (demo/build/site) as a page for the artifact host, in demo/build/artifact.
 
-The artifact host wraps the page in its own <html>/<head>/<body>, so the page is written without them, and only
-the files the page needs are copied. Fonts are inlined into the stylesheet so they load inside the artifact frame.
-    python demo/export.py                     # sample data -> frontend/src/demo/snapshot.json, PDF pages -> demo/build/pdf
-    cd frontend && yarn build:preview && cd ..
-    python demo/package.py
+The host puts the page into its own <html>, <head> and <body>, so it is written without them, and only the files the page
+needs are copied. The fonts go into the stylesheet, so they load inside the frame. How to run it: see demo/export.py.
 """
 import base64
 import re
@@ -47,16 +44,18 @@ for m in media_needed:
     shutil.copy(SITE / "static" / m, OUT / "static" / m)
 for f in (SITE / "static/js").glob("*.js"):
     shutil.copy(f, OUT / "static/js" / f.name)
-for d in ("images", "brand"):
+for d in ("images",):
     shutil.copytree(SITE / d, OUT / d)
-shutil.copytree(ROOT / "build/pdf", OUT / "pdf")
-for f in ("favicon.svg", "icon-192.png"):
+for d in ("data", "pdf"):
+    shutil.copytree(ROOT / "build" / d, OUT / d)
+for f in ("favicon.svg",):
     shutil.copy(SITE / f, OUT / f)
 
 BOOT_MARK = (SITE / "brand/mark.svg").read_text().replace("<svg ", '<svg width="48" height="20" aria-hidden="true" ', 1).replace('role="img" ', "")
 page = f"""<title>Sellandiamman Estates</title>
 <meta name="theme-color" content="#FFFFFF">
-<meta name="description" content="Preview of the Sellandiamman Estates website, staff workspace and owner portal with sample data.">
+<meta name="claude:search" content="Sellandiamman Estates preview: website, staff app and customer portals with sample data">
+<meta name="description" content="Preview of the Sellandiamman Estates website, staff app and customer portals with sample data.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{css}">
 <style>

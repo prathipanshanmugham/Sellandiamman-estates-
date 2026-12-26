@@ -134,7 +134,7 @@ def md_html(md):
             close()
             continue
         inline = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", E(t))
-        inline = re.sub(r"!\[([^\]]*)\]\(((?:/|https://)[^)\s]+)\)", r'<img src="\2" alt="\1" loading="lazy">', inline)
+        inline = re.sub(r"!\[([^\]]*)\]\((/[^)\s]+)\)", r'<img src="\2" alt="\1" loading="lazy">', inline)
         inline = re.sub(r"\[([^\]]+)\]\(((?:/|https?://)[^)\s]+)\)", r'<a href="\2">\1</a>', inline)
         head = re.match(r"^(#{2,3})\s+(.*)$", inline)
         item = re.match(r"^(?:[-*]|\d+[.)])\s+(.*)$", inline)

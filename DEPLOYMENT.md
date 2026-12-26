@@ -1,11 +1,11 @@
 # Deploying Sellandiamman Estates
 
-One server runs everything: the public website, the staff workspace (`/erp`), the owner portal (`/owner`), the investor
-dashboard (`/investor`) and the API, behind one HTTPS address. Caddy gets and renews the certificate automatically.
+One server runs everything: the public website, the staff app (`/erp`), the customer portals (`/tenant`, `/owner`, `/buyer`,
+`/investor`) and the API, behind one HTTPS address. Caddy gets and renews the certificate automatically.
 
 ```
-Internet ──443──▶ Caddy (web)  ─┬─ website pages ─▶ backend adds title, text and schema.org data to index.html
-                                │                   (plain index.html if the backend is busy, so the site never goes blank)
+Internet ──443──▶ Caddy (web)  ─┬─ website pages ─▶ backend adds title, text and data of the page to index.html
+                                │                   (plain index.html if the backend fails, so the site never goes blank)
                                 ├─ /static, /images  built app files
                                 ├─ /api/*            ─▶ backend (FastAPI)  ─▶ MongoDB
                                 ├─ /s/*              link previews for WhatsApp / Facebook shares
@@ -63,23 +63,25 @@ Open `https://www.yourdomain.in`, then `https://www.yourdomain.in/erp/login`.
 
 ## 4. First sign-in (do these in order)
 
+Staff sign in at `https://<domain>/erp/login`, linked in the footer of the website.
+
 1. Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
-2. **Security** (key icon, top right): change the password, then **turn on 2-step sign-in** with Google or Microsoft Authenticator. Keep the recovery codes off the phone.
+2. **My account** (your initials, top right): change the password, then **turn on 2-step sign-in** with Google or Microsoft
+   Authenticator. Keep the recovery codes away from the phone.
 3. Remove `ADMIN_PASSWORD` from `backend/.env` and run `docker compose up -d backend`.
-4. **Settings**: work through the **Go-live checklist** at the top – real phone/WhatsApp/email/address, TNRERA agent number, GST (ask your accountant before turning it on), social links, reviews.
-5. **Settings → Security & alerts**: require 2-step sign-in for at least Super Administrator, Director and Accountant.
-6. **Users & Roles**: create staff accounts. Without a password they get a one-time link to set their own (emailed when SMTP is set, otherwise shown for you to send on WhatsApp).
-7. **Branches & places** (`/erp/places`): replace each branch's placeholder address with the real one, add its phone,
-   WhatsApp, email, office hours and Google Business Profile link, and set Kadambur's PIN code and map point (left
-   blank). Check the head office. Then set each manager under Users & Roles (branch, designation, reports to).
-8. **Settings**: agreement signatory and designation, monthly revenue targets per branch and, if you like, the CEO
-   health-score weights.
-9. **Settings → Rent collection account**: the UPI ID and bank details tenants pay rent and bills to (the owner-funds account).
-10. **Customer logins**: from a customer, lease, owner or investor record (or **Users & Roles → Customer login**) give tenants,
-   owners (lessors), buyers and investors their own sign-in. They set a password from the link (valid 7 days) and sign in
-   at `/login`.
-11. **Password vault** (`/erp/vault`): add the company's platform logins and share each with the roles that need it.
-12. Add properties, verify ownership, record the marketing authorisation, then publish.
+4. **Company → Settings**: work through **Before going live** at the top: phone, WhatsApp, email, address, TNRERA number,
+   GST (ask your accountant first), social media.
+5. **Settings → Approvals and safety**: make 2-step sign-in a must for at least the administrator, director and accountant.
+6. **Company → Users and roles**: add your staff. Each gets a link to choose a password (by email when SMTP is set, otherwise
+   shown for you to send on WhatsApp).
+7. **Company → Branches and places**: the real address, phone, WhatsApp, hours, map point and Google Business Profile of each
+   branch, and which one is the head office.
+8. **Settings → Money**: the account tenants pay rent and bills to (UPI and bank), who signs agreements, monthly targets.
+9. **Customer logins**: from a customer, lease, owner or investor give tenants, owners, buyers and investors their own login.
+   They choose a password from the link (valid 7 days) and sign in at `/login`.
+10. **Company → Passwords**: the company's logins for Airbnb, Booking.com and others, shared with the roles that need them.
+11. **Website → Website editor**: read the text of the website and the legal pages (have a lawyer read those), then publish.
+12. Add properties, check who owns them, write down the owner's authorisation, then publish.
 
 ## Sharing a server that already runs nginx
 
@@ -102,23 +104,23 @@ private Docker address nginx connects from), so rate limits and the audit log st
 
 ## 5. Short-stay calendars (Airbnb, Booking.com, Agoda, MakeMyTrip…)
 
-For each home, under **Short stays → Homes & platforms**:
+For each home, under **Short stays → Homes and prices**:
 
 1. Add the platforms the home is listed on (the usual commission is filled in; change it to your contract rate).
-2. **Their calendar → us**: in the platform's host calendar, find "Export calendar" / "iCal link", copy it and paste it here.
-   It is read every 15 minutes (and on "Sync now"). New reservations appear marked "add guest details".
-3. **Our calendar → them**: copy our link for that platform and paste it in the platform's "Import calendar". Each
+2. **Their calendar to us**: in the platform's host calendar, find "Export calendar" / "iCal link", copy it and paste it here.
+   It is read every 15 minutes, and when you press the button. New bookings appear with the note that the guest's details are missing.
+3. **Our calendar to them**: copy our link for that platform and paste it in the platform's "Import calendar". Each
    platform gets its own link, so it does not see its own bookings twice. Use "New link" if a link is ever shared by mistake.
 4. Platforms read imported calendars on their own schedule (often every 1–3 hours), so a booking made elsewhere can take
-   that long to close there. The dashboard flags any double booking at once.
+   that long to close there. A night sold twice shows at once in the to-do list.
 
 ## 6. Search engines and AI assistants
 
 - Add the site in **Google Search Console** and **Bing Webmaster Tools** and submit `https://<domain>/sitemap.xml`.
-- Put each branch's Google Business Profile link in Branches & places; the website lists the branches with their
+- Put each branch's Google Business Profile link in Branches and places; the website lists the branches with their
   addresses and links them to their profiles.
 - `robots.txt` lets search engines and AI crawlers (GPTBot, ClaudeBot, PerplexityBot, Google-Extended and others) read
-  the public pages and keeps `/erp`, `/owner`, `/investor` and the API out. `llms.txt` gives assistants a short guide.
+  the public pages and keeps the staff app, the portals and the private API out. `llms.txt` gives assistants a short guide.
 - Write Insights about each town; the town and locality pages (`/properties-in/<town>/<locality>`) update themselves
   as listings change.
 
@@ -147,36 +149,27 @@ git pull
 docker compose up -d --build
 ```
 
-New database indexes and settings are created automatically on start. Nothing is deleted.
+Make a backup first (section 7); it takes a minute. New indexes and settings are made on start, and older records are put
+into the new form once (`Migration … done` in `docker compose logs backend`). Nothing is deleted.
 
-**Round 5 (password vault):** add a vault key once, before or after updating, and keep a copy off the server:
-
-```bash
-echo "VAULT_KEY=$(openssl rand -base64 32)" >> backend/.env
-grep VAULT_KEY backend/.env      # copy this line somewhere safe, away from the server
-docker compose up -d --build
-```
-
-Without `VAULT_KEY` everything else works and the vault page shows how to switch it on.
-
-Updating from Round 2
-creates the five branches, puts existing records in the branch for their town (head office when unknown), builds the
-customer list from leads, owners, tenants and guests, and seeds the website editor from your Settings.
+**December 2026 (the app rebuilt):** the first start after this update puts leases, bills, statements, properties and
+people into the new form. Addresses, logins, papers and links stay the same. Look at `docker compose logs backend | grep -i
+migration` once afterwards.
 
 ## 9. Good to know
 
-- **One backend process.** Reminders run inside the backend and sign-in rate limits are kept in memory, so keep one backend container. Add Redis before running several.
+- **One backend process.** Reminders and the limits for visitors live in its memory, so keep one backend container.
 - **Times** are shown in IST everywhere; the server clock can stay in UTC.
 - **Uploaded files** (documents, photos) live in the `uploads` Docker volume, are never public unless a photo is approved for the website, and are downloaded through 5-minute signed links.
 - **Maps** use OpenStreetMap tiles. For heavy traffic, use a tile provider with a key: set `MAP_TILES` / `MAP_ATTRIBUTION` in `.env` and add its host to `img-src` in `deploy/Caddyfile`.
 - **Link previews**: share buttons use `https://<domain>/s/p/<listing>` so WhatsApp shows the photo, price and title.
 - **Search engines**: `/sitemap.xml` lists every published listing and article; submit it in Google Search Console.
 - **Location capture** (GPS on phones) needs the site on HTTPS, which Caddy provides; the browser asks the person first.
-- **Password vault**: secrets are encrypted with `VAULT_KEY` (AES-256-GCM); the database and its backups alone do not reveal
+- **Passwords (vault)**: secrets are encrypted with `VAULT_KEY` (AES-256-GCM); the database and its backups alone do not reveal
   them. Keep the key and the backups in different places. Unlocking needs the person's own password (and 2-step code), lasts
   15 minutes, and every view, copy, code and change is in the vault's activity tab and the audit log.
-- **Customer portals**: tenants (`/tenant`), owners / lessors (`/owner`), buyers (`/buyer`) and investors (`/investor`) each
-  sign in from `/login`; staff sign in from `/erp/login` (link in the website footer).
+- **An app on the phone**: "Add to Home Screen" from a staff page opens the staff app, from a customer page the customer's
+  page, from the website the website.
 - **Logs**: `docker compose logs --tail 200 backend` (emails sent, reminders, errors). Health: `https://<domain>/api/health`.
 
 ## 10. Running without Docker (development)
@@ -199,7 +192,7 @@ cd backend && python -m pytest tests -q
 | Certificate not issued | DNS must point at the server and ports 80/443 must be open. Check `docker compose logs web`. |
 | "Origin not allowed" on forms | `DOMAIN` in `.env` must match the address in the browser (www vs bare domain). Redirect one to the other in `deploy/Caddyfile`. |
 | Locked out of admin | Set `ADMIN_PASSWORD` and `ADMIN_RESET_PASSWORD=true` in `backend/.env`, `docker compose up -d backend`, sign in, then remove both. |
-| Lost phone with 2-step sign-in | Use a recovery code, or another administrator resets it under Users & Roles. |
-| A platform's calendar does not sync | Short stays → Homes & platforms shows the last sync and the error. The link must be the platform's iCal export link (https). If the platform blocks our server, download the .ics file there and upload it with the ".ics file" button next to that platform. |
+| Lost phone with 2-step sign-in | Use a recovery code, or another administrator resets it under Users and roles. |
+| A platform's calendar does not sync | Short stays → Homes and prices shows the last time and the error. The link must be the platform's iCal export link (https). If the platform blocks our server, download the .ics file there and upload it with the ".ics file" button next to that platform. |
 | Pages show without their text when JavaScript is off | Check `docker compose logs web` for the `cp /srv/index.html` step and that the backend has `SITE_SHELL` set (it is in docker-compose.yml). |
-| Emails not arriving | Check `docker compose logs backend | grep -i email` and the SMTP settings; Settings → Go-live checklist shows whether email is set up. |
+| Emails not arriving | Check `docker compose logs backend | grep -i email` and the SMTP settings; Settings → Before going live shows whether email is set up. |

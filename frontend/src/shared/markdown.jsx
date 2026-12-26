@@ -3,7 +3,8 @@ import { photo } from "./links";
 
 // Formatted text for articles, the About page and legal pages: ## and ### headings, paragraphs, - and 1. lists,
 // > quotes, **bold**, _italic_, [links](address) and ![photos](address). HTML in the text is shown as text.
-const okImage = (u) => /^(\/api\/public\/media\/[\w-]+|\/images\/[\w.-]+|https:\/\/\S+)$/.test(u || "");
+// Only our own photos: browsers are told not to load pictures from other websites here.
+const okImage = (u) => /^(\/api\/public\/media\/[\w-]+|\/images\/[\w.-]+)$/.test(u || "");
 function inline(text, key = "i") {
   const out = [];
   const re = /(!\[([^\]]*)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|_([^_]+)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\))/g;

@@ -61,7 +61,7 @@ class TestListings:
     def test_filters_and_order(self):
         for p in cards(transaction="rent"):
             assert p["transaction"] == "rent"
-        prices = [p["price"] for p in cards(transaction="rent", sort="price_low") if p["price"]]
+        prices = [p["price"] for p in cards(transaction="rent", sort="price_asc") if p["price"]]
         assert prices == sorted(prices)
         assert all(p["city"] == "Erode" for p in cards(city="erode"))
         assert all((p["price"] or 0) <= 50000 for p in cards(transaction="rent", max_price=50000) if p["price"])
@@ -104,6 +104,17 @@ class TestListings:
         assert 'property="og:title"' in r.text and 'property="og:image"' in r.text and f"/properties/{p['listing_id']}" in r.text
         assert requests.get(f"{API}/share/p/SEL-00000").status_code == 200, "an unknown listing still answers with a general preview"
         assert requests.get(f"{API}/share/p/%22%3E%3Cscript%3Ealert(1)%3C").text.count("<script>alert(1)") == 0
+
+
+    def test_rent_and_lease_together(self):
+        both = cards(transaction="rent,lease")
+        assert {x["transaction"] for x in both} <= {"rent", "lease"} and len(both) == len(cards(transaction="rent")) + len(cards(transaction="lease"))
+
+    def test_a_locality_means_that_one_and_half_a_name_all_that_fit(self):
+        one = next(x for x in cards() if len(x["locality"]) > 6)
+        exact = cards(city=one["city"], locality=one["locality"].upper())
+        assert exact and {x["locality"] for x in exact} == {one["locality"]}
+        assert one["listing_id"] in {x["listing_id"] for x in cards(city=one["city"], locality=one["locality"][:5])}
 
 
 class TestEnquiries:
@@ -284,6 +295,18 @@ class TestSearchEngines:
     def test_place_pages(self):
         r = page("/properties-in/namakkal")
         assert r.status_code == 200 and "Properties in Namakkal" in r.text and '"FAQPage"' in r.text
+        data = json.loads(re.search(r'<script type="application/json" id="page-data">(.*?)</script>', r.text, re.S).group(1))
+        assert data["/public/places/namakkal"] == ok(requests.get(f"{API}/public/places/namakkal"))  # the page and the app say the same
+
+    def test_place_answers(self):
+        town = next(t for t in ok(requests.get(f"{API}/public/locations")) if t["listings"])
+        p = ok(requests.get(f"{API}/public/places/{town['slug']}"))
+        assert p["total"] == town["listings"] and {x["city"] for x in p["items"]} == {town["name"]} and p["facts"] and len(p["faq"]) == 3
+        part = p["localities"][0]
+        slug = next(x["slug"] for x in town["localities"] if x["name"] == part["name"])
+        inside = ok(requests.get(f"{API}/public/places/{town['slug']}/{slug}"))
+        assert inside["total"] == part["listings"] and {x["locality"] for x in inside["items"]} == {part["name"]}
+        assert requests.get(f"{API}/public/places/{town['slug']}/nowhere").status_code == 404
 
     def test_staff_pages_are_never_listed(self):
         assert "noindex" in page("/erp/leads").text

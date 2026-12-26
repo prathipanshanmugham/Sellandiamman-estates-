@@ -336,6 +336,8 @@ class TestTenantPays:
         t = tenant_of(ls)
         pay = ok(t.get(f"{API}/tenant/pay", params={"lease_id": ls["id"], "kind": "all"}))
         assert pay["amount"] == sum(p["amount"] for p in pay["parts"]) and {p["kind"] for p in pay["parts"]} == {"rent", "charge"}
+        mine = next(x for x in ok(t.get(f"{API}/tenant/overview"))["leases"] if x["id"] == ls["id"])
+        assert mine["due_now"]["total"] == pay["amount"] and mine["due_now"]["bills"] == 250, "the home page and the payment window say the same"
         n = ok(t.post(f"{API}/tenant/leases/{ls['id']}/payment-notices", json={"kind": "all", "amount": pay["amount"], "date": day(), "method": "upi", "idempotency_key": key()}))
         ok(a.post(f"{API}/payment-notices/{n['id']}/confirm", json={}))
         now = lease(ls["id"])

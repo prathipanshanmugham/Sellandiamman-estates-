@@ -40,7 +40,7 @@ export function Entry({ item: it, shares, onEdit, onHistory, onDelete }) {
   const show = (field) => (seen?.field === field ? setSeen(null) : act(async () => { const value = await reveal(field, "view"); if (value !== undefined) setSeen({ field, value }); }));
   const copy = (field, what) => act(async () => {
     if (!await unlock()) return;
-    if (await copyLater(() => reveal(field, "copy").then((v) => v || ""))) toast.success(`${what} copied`); else { await show(field); toast("Your browser did not let us copy. It is shown here instead."); }
+    if (await copyLater(() => reveal(field, "copy").then((v) => v || ""))) toast.success(`${what} copied`); else { await show(field); toast.success("Your browser did not let us copy. It is shown here instead."); }
   });
   const secret = (field) => (seen?.field === field ? <code className="rounded-sm bg-slate-100 px-1.5 py-0.5 font-mono" data-testid="vault-revealed">{seen.value || "(empty)"}</code> : <span className="tracking-widest text-slate-400" aria-label="hidden">••••••••</span>);
   return (
