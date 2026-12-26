@@ -200,7 +200,7 @@ async def change_booking(b, data, user):
         drop = await move_dates(b, m["check_in"], m["check_out"])
     named = bool(m.get("guest_name") and m.get("guest_phone") and not str(m["guest_name"]).startswith("Guest via"))
     upd = {**data, **money, "room_total": m.get("room_total"), "needs_details": bool(b.get("needs_details")) and not named,
-           "amounts_estimated": False if "nightly_rate" in data else b.get("amounts_estimated", False), "updated_at": now_iso()}
+           "amounts_estimated": False if {"nightly_rate", "room_total"} & data.keys() else b.get("amounts_estimated", False), "updated_at": now_iso()}
     r = await db.bookings.update_one({"id": b["id"], "status": b["status"], "settled": False}, {"$set": upd})
     if not r.matched_count:
         if moved:

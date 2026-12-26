@@ -128,7 +128,7 @@ export default function StaffLayout() {
           <main className="px-4 pb-28 pt-4 sm:p-6 sm:pb-12 lg:p-8"><Safe on={loc.pathname}><Suspense fallback={<Waiting />}><Outlet key={branch} /></Suspense></Safe></main>
         </div>
         <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 grid grid-flow-col border-t border-slate-200 bg-white sm:hidden" aria-label="Main places" data-testid="staff-tabbar">
-          {bar.map(({ to, text, icon: Icon, end, ...i }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `relative flex min-w-0 flex-col items-center gap-0.5 px-1 pb-1.5 pt-2 text-[11px] font-medium ${isActive ? "text-slate-900" : "text-slate-500"}`}><Icon size={20} /><span className="max-w-full truncate">{text}</span>{countFor(i, todo.counts) > 0 && <span className="absolute right-[calc(50%-1.25rem)] top-1.5 h-2 w-2 rounded-full bg-brand-red" aria-label="needs attention" />}</NavLink>)}
+          {bar.map(({ to, text, short, icon: Icon, end, ...i }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `relative flex min-w-0 flex-col items-center gap-0.5 px-1 pb-1.5 pt-2 text-[11px] font-medium ${isActive ? "text-slate-900" : "text-slate-500"}`}><Icon size={20} /><span className="max-w-full truncate">{short || text}</span>{countFor(i, todo.counts) > 0 && <span className="absolute right-[calc(50%-1.25rem)] top-1.5 h-2 w-2 rounded-full bg-brand-red" aria-label="needs attention" />}</NavLink>)}
           <button type="button" className="flex flex-col items-center gap-0.5 px-1 pb-1.5 pt-2 text-[11px] font-medium text-slate-500" onClick={() => setMenu(true)} data-testid="erp-menu-toggle"><Menu size={20} />Menu</button>
         </nav>
         {search && <QuickSearch onClose={() => setSearch(false)} />}

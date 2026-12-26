@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from app.core.audit import audit
 from app.core.clock import now, now_iso
 from app.core.db import db
-from app.core.files import DOC_TYPES, IMAGE_TYPES, save_upload
+from app.core.files import DOC_TYPES, IMAGE_TYPES, preview_link, save_upload
 from app.core.ids import new_id, next_code
 from app.core.notify import notify, notify_roles
 from app.domain.tickets import ACTIVE, KEEP_RESOLVED_DAYS, PORTAL_HOME, SLA, TICKET_TYPES
@@ -135,9 +135,11 @@ async def close_resolved():
 
 
 # ---------------- Files ----------------
-async def ticket_files(tid, customer=False):
+async def ticket_files(tid, user_id=None, customer=False):
+    """The files on a request; photos come with a small picture for the person looking (user_id)."""
     f = {"entity_type": "ticket", "entity_id": tid, "is_latest": True, **({"internal": {"$ne": True}} if customer else {})}
-    return await db.documents.find(f, {"_id": 0, "stored_name": 0}).sort("created_at", 1).to_list(100)
+    rows = await db.documents.find(f, {"_id": 0, "stored_name": 0}).sort("created_at", 1).to_list(100)
+    return [{**d, "preview": preview_link(d["id"], user_id) if user_id and d.get("content_type") in IMAGE_TYPES else None} for d in rows]
 
 
 async def save_ticket_file(tid, file, user, by_role, internal=False):

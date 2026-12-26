@@ -54,7 +54,6 @@ class SettingsIn(BaseModel):
     gst_rate: Optional[float] = Field(None, ge=0, le=28)
     invoice_due_days: Optional[int] = Field(None, ge=0, le=120)
     approvals: Optional[Approvals] = None
-    enquiry_routing: Optional[str] = Field(None, max_length=40)
     mfa_required_roles: Optional[List[str]] = None
     email_notifications: Optional[bool] = None
     demo_mode: Optional[bool] = None

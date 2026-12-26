@@ -7,7 +7,7 @@ import { Fields, FormError, useForm } from "../../shared/form";
 import { fmtDate, label, options, today } from "../../shared/format";
 import { useSubList } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Do, ErrorBox, Modal, More, Pager, Section } from "../../shared/view";
+import { Do, ErrorBox, Modal, Pager, Section } from "../../shared/view";
 
 const TYPES = { property: ["title_deed", "encumbrance_certificate", "patta", "tax_receipt", "building_plan", "owner_authorization", "inspection_report", "management_agreement", "other"], lease: ["rental_agreement", "inventory", "inspection_report", "police_verification", "kyc", "receipt", "other"],
   owner: ["kyc", "management_agreement", "bank_details", "power_of_attorney", "other"], customer: ["kyc", "address_proof", "income_proof", "agreement", "other"], lead: ["requirement", "other"], deal: ["agreement", "sale_deed", "token_receipt", "loan_papers", "other"],
@@ -19,7 +19,7 @@ export const openDoc = (d) => act(() => openDocument(`/documents/${d.id}/link`, 
 export const docExpiry = (d) => d.expiry_date && <span className={d.expiry_date < today() ? "font-medium text-red-700" : ""}>{d.expiry_date < today() ? "Expired" : "Valid until"} {fmtDate(d.expiry_date)}</span>;
 
 export function DocsPanel({ kind, id, title = "Documents", note, className }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { confirm } = useDialog();
   const [add, setAdd] = useState(false);
   const list = useSubList("/documents", { entity_type: kind, entity_id: id, limit: 20 }, { skip: !can("documents") });
@@ -40,7 +40,7 @@ export function DocsPanel({ kind, id, title = "Documents", note, className }) {
             <p className="text-xs text-slate-500">{label(d.doc_type)}{d.version > 1 ? ` · version ${d.version}` : ""} · {d.uploaded_by_name || "The app"}, {fmtDate(d.created_at)}{d.expiry_date && <> · {docExpiry(d)}</>}{!d.can_open && " · opens only for people who approve KYC"}</p>
             {w && d.doc_type !== "kyc" && share.length > 0 && <div className="mt-1 flex flex-wrap gap-x-4">{share.map((who) => <label key={who} className="tap flex items-center gap-1.5 text-xs text-slate-700"><input type="checkbox" checked={!!d[`share_with_${who}`]} onChange={(e) => setShare(d, who, e.target.checked)} data-testid={`share-${who}-${d.id}`} />The {who} can see it</label>)}</div>}
           </div>
-          {w && !d.agreement_id && <button type="button" className="tap shrink-0 px-1 text-xs text-slate-500 hover:text-red-700" onClick={() => remove(d)}>Remove</button>}
+          {w && !d.agreement_id && d.doc_type !== "photo" && (d.uploaded_by === user.id || can("documents", "a")) && <button type="button" className="tap shrink-0 px-1 text-xs text-slate-500 hover:text-red-700" onClick={() => remove(d)}>Remove</button>}
         </li>))}</ul>
       <Pager list={list} />
       <UploadDocument open={add} onClose={() => setAdd(false)} kind={kind} id={id} onDone={list.reload} />
@@ -73,4 +73,3 @@ export function UploadDocument({ open, onClose, kind, id, onDone, children }) {
     </Modal>
   );
 }
-export { More };

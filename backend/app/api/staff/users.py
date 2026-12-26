@@ -68,7 +68,7 @@ async def _target(uid, user):
 @router.patch("/users/{uid}")
 async def update_user(uid: str, body: UserPatch, user=Depends(require("users", "w"))):
     target = await _target(uid, user)
-    can_clear = ("reports_to", "designation", "department", "whatsapp", "phone")
+    can_clear = ("reports_to", "designation", "department", "whatsapp", "phone", "joined_on")
     upd = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in can_clear}
     if "role" in upd and upd["role"] != target["role"]:
         check_grant(user, upd["role"])

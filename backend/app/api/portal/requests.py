@@ -143,7 +143,7 @@ async def my_create(body: TicketIn, user=Depends(portal_user)):
 async def my_get(tid: str, user=Depends(portal_user)):
     t = await _get_mine(user, tid)
     v = _customer_view(t, user)
-    v["files"] = await ticket_files(tid, customer=True)
+    v["files"] = await ticket_files(tid, user["id"], customer=True)
     if t.get("work_order_id"):
         v["work_order"] = await db.work_orders.find_one({"id": t["work_order_id"]}, {"_id": 0, "code": 1, "status": 1, "due_date": 1})
     if t.get("unread_customer") and v["can_reply"]:

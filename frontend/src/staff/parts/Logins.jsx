@@ -44,3 +44,15 @@ export function LoginsPanel({ logins = [], canManage, kinds, email, name, create
     </Section>
   );
 }
+
+/** A login for any customer: choose the person, then what they are to us. */
+export function NewLogin({ open, onClose, onDone }) {
+  const tell = useLoginNotice();
+  const [who, setWho] = useState(null);
+  return (
+    <FormDialog open={open} onClose={onClose} title="Create a customer login" submitLabel="Create the login"
+      onValues={(v, name, r) => { if (name !== "customer_id") return null; setWho(r); return { email: v.email || r?.email || "", type: "" }; }}
+      fields={[{ name: "customer_id", label: "Customer", type: "find", kind: "customer", required: true, full: true }, { name: "type", label: "Kind of login", type: "select", required: true, options: Object.entries(PORTAL_NAME).map(([k, t]) => [k, t]), hint: (v) => (v.type ? `They will see ${SEES[v.type]}.` : "") }, { name: "email", label: "Their email address", type: "email", required: true }]}
+      onSubmit={async ({ customer_id, ...v }, once) => { tell(await post(`/customers/${customer_id}/logins`, v, { once }), `Login made for ${who?.name || "the customer"}`); onDone(); }} />
+  );
+}

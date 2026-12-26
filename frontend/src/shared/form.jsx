@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ChevronDown, X } from "lucide-react";
-import { errMsg, get, uid } from "./api";
+import { errMsg, uid } from "./api";
 import { useDialog } from "./dialogs";
 import { inr, label, options as toOptions, phoneText } from "./format";
 import { useDebounced, useGet, useShared } from "./load";
@@ -155,7 +155,7 @@ export function useForm(initial = {}) {
 
 /** A form in a window. onSubmit(values, once) saves; when it fails the window stays open with everything in it.
     edit: only what changed is sent. children(values, patch) adds something under the fields. */
-export function FormDialog({ open, onClose, title, note, fields, initial = {}, edit = false, onSubmit, submitLabel = "Save", children, wide, tone, onValues }) {
+export function FormDialog({ open, onClose, title, note, fields, initial = {}, edit = false, onSubmit, submitLabel = "Save", children, wide, tone, onValues, ignore = [] }) {
   const f = useForm(initial);
   const { confirm } = useDialog();
   const was = useRef(false);
@@ -163,9 +163,11 @@ export function FormDialog({ open, onClose, title, note, fields, initial = {}, e
   const list = typeof fields === "function" ? fields(f.values) : fields;
   const patch = (change) => f.setValues((s) => ({ ...s, ...change }));
   const set = (name, v, record) => f.setValues((s) => { const next = { ...s, [name]: v }; return { ...next, ...(onValues?.(next, name, record) || {}) }; });
+  // `ignore`: values the form works out itself, which are no reason to ask before closing
+  const typed = () => Object.keys(f.values).some((k) => !ignore.includes(k) && JSON.stringify(f.values[k] ?? "") !== JSON.stringify(f.initial[k] ?? ""));
   const close = async () => {
     if (f.busy) return;
-    if (!f.changed || await confirm({ title: "Close without saving?", body: "What you typed will be lost.", okLabel: "Close", cancelLabel: "Keep editing", tone: "danger" })) onClose();
+    if (!typed() || await confirm({ title: "Close without saving?", body: "What you typed will be lost.", okLabel: "Close", cancelLabel: "Keep editing", tone: "danger" })) onClose();
   };
   const submit = async (e) => {
     e.preventDefault();
@@ -197,4 +199,3 @@ export function useWindow() {
 }
 
 export const staffFor = (module) => (u) => !u.works_on || u.works_on.includes(module);
-export { get };

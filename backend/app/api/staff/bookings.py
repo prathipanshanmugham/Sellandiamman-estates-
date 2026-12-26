@@ -69,7 +69,8 @@ def _groups(today):
 @router.get("/bookings")
 async def list_bookings(status: Optional[str] = None, property_id: Optional[str] = None, platform: Optional[str] = None, q: Optional[str] = None,
                         frm: Optional[str] = None, to: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("shortstay", "r"))):
-    """status: upcoming, staying, arriving, leaving, requested, conflict, needs_details, to_settle, past, cancelled, or one exact status."""
+    """status: upcoming, staying, arriving, leaving, requested, conflict, needs_details, to_settle, past, cancelled, all, or one exact status."""
+    status = None if status == "all" else status
     base, groups = scope(user, "shortstay"), _groups(today_str())
     f = {**base, **(groups.get(status) or ({"status": status} if status else {})), **given(property_id=property_id, platform=platform)}
     if frm or to:

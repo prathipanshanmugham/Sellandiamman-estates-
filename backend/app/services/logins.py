@@ -214,7 +214,7 @@ async def customer_logins(c):
     if c.get("investor"):
         q.append({"investor_id": c["investor"]["id"]})
     return await db.users.find({"$or": q, "role": {"$in": list(LOGIN_LABEL)}},
-                               {"_id": 0, "id": 1, "email": 1, "role": 1, "active": 1, "last_login": 1, "created_at": 1}).to_list(20)
+                               {"_id": 0, "id": 1, "email": 1, "role": 1, "active": 1, "invited": 1, "last_login": 1, "created_at": 1}).to_list(20)
 
 
 async def login_types(c, user=None):

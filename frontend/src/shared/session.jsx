@@ -31,16 +31,18 @@ export function AuthProvider({ children }) {
     }
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
-  useEffect(() => onSession({
-    expired: () => { setLeft("expired"); setUser(false); },
-    mfa: () => setUser((u) => (u ? { ...u, mfa_setup_required: true } : u)),
-  }), []);
+  useEffect(() => {
+    onSession({
+      expired: () => { setLeft("expired"); setUser(false); },
+      mfa: () => setUser((u) => (u ? { ...u, mfa_setup_required: true } : u)),
+    });
+  }, []);
 
   const entered = useCallback((u) => { setLeft(""); forget(); setUser(u); return u; }, []);
   const value = useMemo(() => ({
     user, problem, refresh, expired: left === "expired", signedOut: left === "signed-out",
     can: (module, action = "r") => !!user && (user.permissions?.[module] || "").includes(action),
-    async login(email, password) { const r = await post("/auth/login", { email, password }); return r.mfa_required ? r : entered(r); },
+    async login(email, password, portal) { const r = await post("/auth/login", { email, password, portal }); return r.mfa_required ? r : entered(r); },
     async verifyMfa(mfa_token, code) { return entered(await post("/auth/mfa/login", { mfa_token, code })); },
     async switchTo(role) { return entered(await post("/auth/switch", { role })); },
     async logout() {

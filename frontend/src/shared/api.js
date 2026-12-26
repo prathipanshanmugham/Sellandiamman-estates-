@@ -19,7 +19,7 @@ export class ApiError extends Error {
 
 function readable(status, d) {
   if (!status) return "Could not reach the server. Check your connection and try again.";
-  if (typeof d === "string") return d === "mfa_setup_required" ? "Set up 2-step sign-in to continue." : d;
+  if (typeof d === "string") return { mfa_setup_required: "Set up 2-step sign-in to continue.", vault_locked: "The passwords are locked. Unlock them first." }[d] || d;
   if (Array.isArray(d)) return d.map((x) => `${label((x?.loc || []).slice(-1)[0])}: ${String(x?.msg || "not valid").replace(/^Value error, /, "")}`).join(". ");
   if (d?.msg) return d.msg;
   if (status === 413) return "That file is too large.";

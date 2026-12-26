@@ -6,7 +6,7 @@ import { fmtDate, fmtDateTime, phoneText } from "../../shared/format";
 import { mapsUrl, telLink, waLink } from "../../shared/links";
 import { useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Chips, DataTable, Do, PageHeader } from "../../shared/view";
+import { Badge, Chips, DataTable, Do, More, PageHeader } from "../../shared/view";
 import { useCounts } from "../Layout";
 import { VISIT_TIMES } from "../parts/choices";
 
@@ -27,13 +27,12 @@ export default function Visits() {
         { key: "scheduled_at", label: "When", m: "top", render: (v) => (v.status === "requested" ? <>{fmtDate(v.scheduled_at)} {VISIT_TIMES[v.preferred_slot] || ""}</> : fmtDateTime(v.scheduled_at)) },
         { key: "lead_name", label: "Customer", m: "title", render: (v) => <Link className="hover:underline" to={`/erp/leads/${v.lead_id}`}>{v.lead_name}</Link> },
         { key: "property_title", label: "Property", m: "wide", render: (v) => <><Link className="hover:underline" to={`/erp/properties/${v.property_id}`}>{v.property_title}</Link><span className="block text-xs text-slate-500">{v.property_code} · <a className="underline" href={mapsUrl(null, null, v.property_title)} target="_blank" rel="noopener noreferrer">Find on the map</a></span></> },
-        { key: "lead_phone", label: "Mobile", render: (v) => (v.lead_phone ? <span className="flex gap-3"><a className="tap underline" href={telLink(v.lead_phone)}>{phoneText(v.lead_phone)}</a><a className="tap underline" href={waLink(v.lead_phone, `Hello ${v.lead_name}, about your visit to ${v.property_title}.`)} target="_blank" rel="noopener noreferrer">WhatsApp</a></span> : "-") },
+        { key: "lead_phone", label: "Mobile", m: "wide", render: (v) => (v.lead_phone ? <span className="flex flex-wrap items-center gap-x-4"><a className="tap underline" href={telLink(v.lead_phone)}>{phoneText(v.lead_phone)}</a><a className="tap underline" href={waLink(v.lead_phone, `Hello ${v.lead_name}, about your visit to ${v.property_title}.`)} target="_blank" rel="noopener noreferrer">WhatsApp</a></span> : "-") },
         { key: "status", label: "Status", m: "badge", render: (v) => <Badge v={v.status} /> },
         { key: "do", label: "", render: (v) => (can("leads", "w") && ["requested", "scheduled"].includes(v.status) ? <div className="flex flex-wrap gap-2">
-          {v.status === "requested" ? <button type="button" className="btn-dark btn-sm" onClick={() => win.open("time", v)} data-testid="confirm-visit-btn">Confirm a time</button> : <Do className="btn-dark btn-sm" onClick={() => done(v)}>Visit is done</Do>}
-          {v.status === "scheduled" && <button type="button" className="btn-line btn-sm" onClick={() => win.open("time", v)}>Another time</button>}
-          {v.status === "scheduled" && <Do className="btn-line btn-sm" onClick={() => mark(v, { status: "no_show" }, "Marked: they did not come")}>Did not come</Do>}
-          <Do className="btn-line btn-sm" onClick={() => mark(v, { status: "cancelled" }, v.status === "requested" ? "Request declined" : "Visit cancelled")}>{v.status === "requested" ? "Decline" : "Cancel"}</Do></div> : v.feedback || "") }]} />
+          {v.status === "requested" ? <><button type="button" className="btn-dark btn-sm" onClick={() => win.open("time", v)} data-testid="confirm-visit-btn">Confirm a time</button><Do className="btn-line btn-sm" onClick={() => mark(v, { status: "cancelled" }, "Request declined")}>Decline</Do></>
+            : <><Do className="btn-dark btn-sm" onClick={() => done(v)}>Visit is done</Do><button type="button" className="btn-line btn-sm" onClick={() => win.open("time", v)}>Another time</button>
+              <More small items={[["They did not come", () => mark(v, { status: "no_show" }, "Marked: they did not come")], ["Cancel the visit", () => mark(v, { status: "cancelled" }, "Visit cancelled"), { danger: true }]]} /></>}</div> : v.feedback || "") }]} />
       <FormDialog {...win.is("time")} title="When is the visit?" note={win.data && `${win.data.lead_name} · ${win.data.property_title}`} submitLabel="Confirm" initial={{ scheduled_at: win.data?.scheduled_at?.slice(0, 16) }} fields={[{ name: "scheduled_at", label: "Day and time", type: "datetime-local", required: true, full: true, hint: "Tell the customer as well. The person who goes along is notified." }]} onSubmit={async (v) => { await patch(`/site-visits/${win.data.id}`, { status: "scheduled", scheduled_at: v.scheduled_at }); again(); }} />
     </div>
   );

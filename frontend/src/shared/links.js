@@ -47,3 +47,11 @@ export async function copyText(text) {
     } catch { return false; }
   }
 }
+/** Copies something that comes from the server first. Safari only allows copying during the tap, so it is given a promise. */
+export async function copyLater(load) {
+  const coming = load();
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": coming.then((t) => new Blob([t], { type: "text/plain" })) })]);
+    return true;
+  } catch { return copyText(await coming); }
+}

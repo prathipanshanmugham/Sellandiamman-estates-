@@ -21,11 +21,11 @@ export const MENU = [
     { to: "/erp/agreements", text: "Agreements", icon: FileSignature, rights: "agreements" },
     { to: "/erp/documents", text: "Documents", icon: FolderLock, rights: "documents", counts: ["documents_ending"] }] },
   { name: "Rentals", items: [
-    { to: "/erp/collections", text: "Rent & bills due", icon: HandCoins, rights: "leases", counts: ["payments_to_check", "rent_late"] },
+    { to: "/erp/collections", text: "Rent & bills due", short: "Rent", icon: HandCoins, rights: "leases", counts: ["payments_to_check", "rent_late"] },
     { to: "/erp/leases", text: "Leases", icon: FileText, rights: "leases", counts: ["leases_ending"] },
-    { to: "/erp/statements", text: "Owner payouts", icon: ReceiptText, rights: "leases|finance", counts: ["statements_to_pay"] }] },
+    { to: "/erp/statements", text: "Owner payouts", short: "Payouts", icon: ReceiptText, rights: "leases|finance", counts: ["statements_to_pay"] }] },
   { name: "Care", items: [
-    { to: "/erp/tickets", text: "Service requests", icon: LifeBuoy, rights: "maintenance", counts: ["requests_new", "requests_unread"] },
+    { to: "/erp/tickets", text: "Service requests", short: "Requests", icon: LifeBuoy, rights: "maintenance", counts: ["requests_new", "requests_unread"] },
     { to: "/erp/maintenance", text: "Repairs & vendors", icon: Wrench, rights: "maintenance", counts: ["repairs_late"] }] },
   { name: "Short stays", items: [
     { to: "/erp/short-stay", text: "Short stays", icon: CalendarDays, rights: "shortstay", counts: ["stay_requests", "stay_conflicts", "arrivals", "departures", "no_check_in"] }] },
@@ -39,7 +39,7 @@ export const MENU = [
     { to: "/erp/reports", text: "Reports", icon: BarChart3, rights: "reports" },
     { to: "/erp/tools", text: "Calculators", icon: Calculator }] },
   { name: "Website", items: [
-    { to: "/erp/website", text: "Website editor", icon: PanelsTopLeft, rights: "cms" },
+    { to: "/erp/website", text: "Website editor", short: "Website", icon: PanelsTopLeft, rights: "cms" },
     { to: "/erp/insights", text: "Insights", icon: Newspaper, rights: "cms" },
     { to: "/erp/campaigns", text: "Campaigns", icon: Megaphone, rights: "cms|leads:e" }] },
   { name: "Company", items: [
@@ -49,7 +49,7 @@ export const MENU = [
     { to: "/erp/vault", text: "Passwords", icon: LockKeyhole, rights: "vault" },
     { to: "/erp/ai-agents", text: "AI agents", icon: Bot, rights: "ai" },
     { to: "/erp/settings", text: "Settings", icon: Settings, rights: "settings" },
-    { to: "/erp/audit", text: "Activity log", icon: KeyRound, rights: "audit" }] },
+    { to: "/erp/audit", text: "Activity log", short: "Activity", icon: KeyRound, rights: "audit" }] },
 ];
 export const TODO_ICON = Home;
 

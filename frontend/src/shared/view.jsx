@@ -1,7 +1,7 @@
 // The building blocks of every page: headings, tables, chips, figures, and the four states of anything that loads.
-import { useEffect, useRef, useState } from "react";
+import { Children, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, MoreHorizontal, RotateCw, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MoreHorizontal, RotateCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { errMsg } from "./api";
 import { isDay, label, num } from "./format";
 import { useDebounced } from "./load";
@@ -171,7 +171,21 @@ export function Tabs({ value, onChange, items, testid = "tabs" }) {
 export function Pick({ value, onChange, options, all, name, className = "", testid }) {
   return <select className={`inp sm:!w-auto ${className}`} value={value ?? ""} onChange={(e) => onChange(e.target.value)} aria-label={name || all} data-testid={testid}>{all && <option value="">{all}</option>}{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>;
 }
-export const Filters = ({ children }) => <div className="filter-bar mb-3 flex flex-wrap items-center gap-2">{children}</div>;
+const chosen = (el) => { const x = el.props || {}; return !!(x.value || x.frm || x.to || (el.type === "label" && Children.toArray(x.children).some((c) => c.props?.checked))); };
+/** The search box and the choices beside it. On a phone the choices sit behind one button, which says how many are in use. */
+export function Filters({ children }) {
+  const [open, setOpen] = useState(false);
+  const [first, ...rest] = Children.toArray(children);
+  const used = rest.filter(chosen).length;
+  if (!rest.length) return <div className="mb-3">{first}</div>;
+  return (
+    <div className="mb-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+      <div className="flex gap-2 sm:contents"><div className="min-w-0 flex-1 sm:flex-none">{first}</div>
+        <button type="button" className={`btn-line shrink-0 !px-3 sm:!hidden ${used ? "!border-slate-900" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open} data-testid="filters-btn"><SlidersHorizontal size={16} />{used ? `Filters (${used})` : "Filters"}</button></div>
+      <div className={`${open ? "filter-bar mt-2 grid" : "hidden"} sm:contents`}>{rest}</div>
+    </div>
+  );
+}
 /** From and to. A date is used once it is complete, not at every key. */
 export function DateRange({ frm, to, onChange, testids = ["from", "to"] }) {
   const [v, setV] = useState({ frm: frm || "", to: to || "" });
@@ -189,12 +203,12 @@ export function DateRange({ frm, to, onChange, testids = ["from", "to"] }) {
 
 // ---------- Actions ----------
 /** The less common actions of a record, behind one button. items: [text, onClick, {danger, to}] */
-export function More({ items, name = "More", testid = "more-btn" }) {
+export function More({ items, name = "More", small = !name, testid = "more-btn" }) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const cls = "block w-full rounded-sm px-3 py-2.5 text-left text-sm hover:bg-slate-100";
   return (
-    <Popover className="w-60 p-1.5" trigger={<button type="button" className="btn-line" data-testid={testid}><MoreHorizontal size={16} />{name}</button>}>
+    <Popover className="w-60 p-1.5" trigger={<button type="button" className={`btn-line ${small ? "btn-sm" : ""}`} aria-label={name || "More"} data-testid={testid}><MoreHorizontal size={16} />{name}</button>}>
       {list.map(([text, fn, o = {}]) => <PopoverClose asChild key={text}>{o.to ? <Link to={o.to} className={cls}>{text}</Link> : <button type="button" className={`${cls} ${o.danger ? "text-red-700" : ""}`} onClick={fn} data-testid={o.testid}>{text}</button>}</PopoverClose>)}
     </Popover>
   );

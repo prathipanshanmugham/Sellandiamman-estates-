@@ -85,7 +85,7 @@ async def list_invoices(status: Optional[str] = None, type: Optional[str] = None
         f["status"] = {"$in": list(OPEN)}
         if status == "overdue":
             f["due_date"] = {"$lt": today}
-    elif status:
+    elif status and status != "all":
         f["status"] = status
     if type:
         f["type"] = type

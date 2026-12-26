@@ -12,6 +12,7 @@ from app.core.clock import now_iso, today_ist
 from app.core.config import SITE_URL
 from app.core.db import db
 from app.core.ids import new_id
+from app.core.paging import Page, find_page, paging
 from app.core.roles import PORTAL_ROLES, ROLES
 
 router = APIRouter()
@@ -162,12 +163,5 @@ async def ai_revoke(aid: str, user=Depends(require("ai", "w"))):
 
 
 @router.get("/ai/calls")
-async def ai_calls(user=Depends(require("ai", "r")), agent_id: str = "", errors: bool = False, page: int = 1):
-    f = {}
-    if agent_id:
-        f["agent_id"] = agent_id
-    if errors:
-        f["ok"] = False
-    total = await db.ai_agent_calls.count_documents(f)
-    rows = await db.ai_agent_calls.find(f, {"_id": 0}).sort("at", -1).skip((max(1, page) - 1) * 50).limit(50).to_list(50)
-    return {"items": rows, "total": total, "page": page, "size": 50}
+async def ai_calls(agent_id: str = "", errors: bool = False, page: Page = Depends(paging), user=Depends(require("ai", "r"))):
+    return await find_page("ai_agent_calls", {**({"agent_id": agent_id} if agent_id else {}), **({"ok": False} if errors else {})}, page, None, (("at", -1),))

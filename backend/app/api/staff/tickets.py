@@ -144,7 +144,7 @@ async def staff_create(body: StaffTicketIn, user=Depends(require("maintenance", 
 @router.get("/tickets/{tid}")
 async def staff_get(tid: str, user=Depends(require("maintenance", "r"))):
     t = _flags(await _ticket(user, tid), now_iso())
-    t["files"] = await ticket_files(tid)
+    t["files"] = await ticket_files(tid, user["id"])
     if t.get("work_order_id"):
         t["work_order"] = await db.work_orders.find_one({"id": t["work_order_id"]}, {"_id": 0, "history": 0})
     if t.get("customer_id"):

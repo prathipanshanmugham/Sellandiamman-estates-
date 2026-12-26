@@ -80,9 +80,9 @@ class ConvertIn(BaseModel):
 
 
 def _filter(user, stage=None, source=None, assigned_to=None, interest=None, q=None, overdue=False):
-    """stage can be one stage, "open" or several separated by commas."""
+    """stage can be one stage, "open", "all" or several separated by commas."""
     f = {"deleted": {"$ne": True}, **scope(user, "leads"), **given(source=source, interest=interest)}
-    if stage:
+    if stage and stage != "all":
         f["stage"] = {"$in": OPEN_STAGES if stage == "open" else stage.split(",")}
     if assigned_to and not is_scoped(user, "leads"):
         f["assigned_to"] = None if assigned_to == "unassigned" else assigned_to
