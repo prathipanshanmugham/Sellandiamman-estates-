@@ -1,7 +1,6 @@
 """Reports as CSV files, filtered in the database and sent as they are read."""
 import csv
 import io
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -10,7 +9,7 @@ from app.core.access import branch_filter, can, scope, staff_user
 from app.core.audit import audit
 from app.core.clock import days_between, ist_day, moments_between
 from app.core.db import db
-from app.core.text import csv_cell
+from app.core.text import FOR_EXCEL, MaybeDay, csv_cell
 
 router = APIRouter()
 # name: (collection, area, field the dates apply to, columns). Moments are stored in UTC and shown as days in India.
@@ -77,7 +76,7 @@ def _filter(user, name, frm, to):
 
 
 @router.get("/reports/{name}.csv")
-async def report_csv(name: str, frm: Optional[str] = None, to: Optional[str] = None, user=Depends(staff_user)):
+async def report_csv(name: str, frm: MaybeDay = None, to: MaybeDay = None, user=Depends(staff_user)):
     if name not in REPORTS:
         raise HTTPException(404, "Report not found")
     if not may_download(user, name):
@@ -88,7 +87,8 @@ async def report_csv(name: str, frm: Optional[str] = None, to: Optional[str] = N
     await audit(user, "export", "reports", name, {"rows": await db[coll].count_documents(f), "from": frm, "to": to})
 
     async def lines():
-        buf = io.StringIO()
+        buf = io.StringIO(newline="")
+        buf.write(FOR_EXCEL)
         w = csv.writer(buf)
         w.writerow(cols)
         async for r in db[coll].find(f, {"_id": 0, **dict.fromkeys(cols, 1)}).sort(field, -1):

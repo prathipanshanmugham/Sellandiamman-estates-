@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.cors import CORSMiddleware
@@ -15,8 +16,9 @@ from app import APP_VERSION
 from app.api import ROUTERS
 from app.core.config import SITE_URL, logger
 from app.core.db import client, db
-from app.core.errors import AlreadyThere
+from app.core.errors import AlreadyThere, in_words
 from app.core.once import OncePerForm
+from app.core.updates import LEFT
 from app.jobs import scheduler
 from app.services import vault
 from app.setup.core import seed
@@ -95,6 +97,11 @@ async def already_there(_request, e):
     return JSONResponse({"detail": e.detail, "existing": e.existing}, status_code=e.status_code)
 
 
+@app.exception_handler(RequestValidationError)
+async def not_right(_request, e):
+    return JSONResponse({"detail": in_words(e.errors())}, status_code=422)
+
+
 for r in ROUTERS:
     app.include_router(r, prefix="/api")
 app.add_middleware(OncePerForm)
@@ -108,6 +115,6 @@ app.add_middleware(Security)
 async def health():
     try:
         await db.command("ping")
-        return {"ok": True, "db": "ok", "version": APP_VERSION}
+        return {"ok": True, "db": "ok", "version": APP_VERSION, **({"left_in_old_form": dict(LEFT)} if LEFT else {})}
     except Exception:
         return JSONResponse({"ok": False, "db": "unreachable", "version": APP_VERSION}, status_code=503)

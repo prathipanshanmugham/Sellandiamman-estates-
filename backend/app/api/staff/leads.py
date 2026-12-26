@@ -15,19 +15,18 @@ from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import csv_cell, given, normalize_phone, search
+from app.core.text import DATE_OR_MOMENT, FOR_EXCEL, csv_cell, csv_rows, given, normalize_phone, one_of, search
 from app.domain.leads import CLOSED, CUSTOMER_TYPES, INTERESTS, LEAD_STAGES, OPEN_STAGES, SOURCES, match_query, match_score
 from app.services.deals import OPEN as OPEN_DEALS
 from app.services.deals import create_deal
 from app.services.leads import add_activity, anonymise_lead_record, branch_from_text, create_lead, set_stage
-from app.services.people import check_assignee, names_of
+from app.services.people import check_assignee, check_our_branch, names_of, there
 
 router = APIRouter()
 
 CustomerType = Literal["buyer", "seller", "tenant", "landlord", "guest", "investor", "business"]
 Source = Literal["website", "whatsapp", "phone", "referral", "walk_in", "portal", "social", "broker", "existing_customer", "campaign"]
 Interest = Literal["buy", "rent", "lease", "short_stay", "sell", "management", "commercial", "other"]
-WHEN = r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$"
 LIST_FIELDS = {"contacts": 0, "utm_source": 0, "consent": 0}
 BOARD_FIELDS = {"_id": 0, **dict.fromkeys(("id", "code", "name", "phone", "stage", "interest", "budget_max", "preferred_locations", "next_follow_up", "assigned_to",
                                            "source", "last_enquiry_at"), 1)}
@@ -47,11 +46,11 @@ class LeadPatch(BaseModel):
     property_id: Optional[str] = None
     assigned_to: Optional[str] = None
     branch_id: Optional[str] = None
-    next_follow_up: Optional[str] = Field(None, pattern=WHEN)
+    next_follow_up: Optional[str] = Field(None, pattern=DATE_OR_MOMENT)
     preferred_contact: Optional[Literal["phone", "whatsapp", "email"]] = None
     marketing_consent: Optional[bool] = None
     contacts: Optional[List[dict]] = Field(None, max_length=20)
-    stage: Optional[str] = None
+    stage: Optional[str] = Field(None, pattern=one_of(*LEAD_STAGES))
     lost_reason: Optional[str] = Field(None, max_length=300)
 
 
@@ -70,7 +69,7 @@ class ActivityIn(BaseModel):
     kind: Literal["call", "whatsapp", "email", "meeting", "note", "sms"]
     notes: str = Field(min_length=1, max_length=3000)
     outcome: Optional[str] = Field(None, max_length=200)
-    next_follow_up: Optional[str] = Field(None, pattern=WHEN)
+    next_follow_up: Optional[str] = Field(None, pattern=DATE_OR_MOMENT)
     clear_follow_up: bool = False
 
 
@@ -132,7 +131,7 @@ async def new_lead(body: LeadIn, user=Depends(require("leads", "w"))):
     else:
         await check_assignee(data.get("assigned_to"), "leads", "enquiries")
     if data.get("branch_id"):
-        check_branch(user, data["branch_id"])
+        await check_our_branch(user, data["branch_id"])
     else:
         data["branch_id"] = home_branch(user) or await branch_from_text(data.get("preferred_locations"))
     existing = await db.leads.find_one({"phone": data["phone"], "stage": {"$nin": CLOSED}, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "code": 1, "name": 1})
@@ -152,7 +151,8 @@ async def export_leads(stage: Optional[str] = None, source: Optional[str] = None
     branches = {b["id"]: b["name"] async for b in db.branches.find({}, {"_id": 0, "id": 1, "name": 1})}
     cols = ["code", "name", "phone", "email", "customer_type", "source", "interest", "budget_max", "preferred_locations", "stage", "lost_reason", "assigned_to",
             "branch", "next_follow_up", "created_on"]
-    buf = io.StringIO()
+    buf = io.StringIO(newline="")
+    buf.write(FOR_EXCEL)
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     for r in rows:
@@ -169,11 +169,9 @@ async def import_leads(file: UploadFile = File(...), user=Depends(require("leads
     """Columns: name, phone (needed); email, source, interest, type, budget, locations, requirements, branch."""
     if not can(user, "leads", "w"):
         raise HTTPException(403, "You do not have permission for this action")
-    raw = (await file.read())[:2_000_000].decode("utf-8-sig", errors="ignore")
     branches = {b["name"].lower(): b["id"] async for b in db.branches.find({"active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1})}
     created, skipped, errors = 0, 0, []
-    for i, row in enumerate(csv.DictReader(io.StringIO(raw)), start=2):
-        row = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
+    for i, row in csv_rows(await file.read(), ("name", "phone")):
         try:
             if not row.get("name") or not row.get("phone"):
                 raise ValueError("Name and phone are needed")
@@ -229,8 +227,10 @@ async def patch_lead(lid: str, body: LeadPatch, user=Depends(require("leads", "w
         if is_scoped(user, "leads"):
             raise HTTPException(403, "Only a manager can give an enquiry to someone else")
         await check_assignee(upd["assigned_to"], "leads", "enquiries")
-    if upd.get("branch_id"):
-        check_branch(user, upd["branch_id"])
+    if upd.get("branch_id") != lead.get("branch_id"):
+        await check_our_branch(user, upd.get("branch_id"))
+    if upd.get("property_id") and not await there("properties", [upd["property_id"]]):
+        raise HTTPException(422, "Property not found")
     if "phone" in upd:
         upd["phone"] = normalize_phone(upd["phone"])
     if stage and stage != lead["stage"]:

@@ -1,5 +1,4 @@
 """Investor portal: holdings, payouts, statement and news. Internal notes never leave the office."""
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -8,6 +7,7 @@ from app.core.access import investor_user
 from app.core.audit import audit
 from app.core.clock import today_str
 from app.core.db import db
+from app.core.text import MaybeDay
 from app.domain.returns import fy_start
 from app.services.investors import LIVE, get_investor_or_404, investor_statement_pdf, portfolio, value_series
 
@@ -72,7 +72,7 @@ async def portal_updates(user=Depends(investor_user)):
 
 
 @router.get("/investor/statement.pdf")
-async def portal_statement(frm: Optional[str] = None, to: Optional[str] = None, user=Depends(investor_user)):
+async def portal_statement(frm: MaybeDay = None, to: MaybeDay = None, user=Depends(investor_user)):
     to = min(to or today_str(), today_str())
     frm = frm or fy_start(to)
     await audit(user, "portal_statement_download", "investors", user["investor_id"], {"from": frm, "to": to})

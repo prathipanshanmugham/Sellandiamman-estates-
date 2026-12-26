@@ -170,6 +170,44 @@ class TestRenewAndEnd:
         assert state() == ["ready_to_market", "vacant", None], "an empty home waits to be published again"
         assert pay_rent(ls["id"], 1000).status_code == 200, "what is owed can still be collected"
 
+    def test_rent_paid_for_days_after_the_end_goes_back(self):
+        a, ls = admin(), make_lease(start=first_of(-2), end=day(300), rent=30000)
+        oid, two = ls["owner_id"], month(-2)
+        for period in (LAST, month()):  # the oldest month stays open
+            ok(pay_rent(ls["id"], 30000, period=period))
+        back = lambda k=None, **x: a.post(f"{API}/leases/{ls['id']}/rent-back", json={"method": "upi", "date": day(0), "idempotency_key": k or key(), **x})  # noqa: E731
+        assert back().status_code == 422, "nothing was paid too much yet"
+        ok(a.post(f"{API}/leases/{ls['id']}/terminate", json={"end_date": f"{LAST}-10", "reason": "TEST"}))
+        now = lease(ls["id"])
+        kept = now["schedule"][1]["amount"]
+        assert now["to_refund"] == 60000 - kept and now["arrears"] == 30000
+        assert any(x["id"] == ls["id"] for x in items(a, "/leases", status="deposit")), "on the list of money to give back"
+        assert back(date=day(2)).status_code == 422
+        once = key()
+        out = ok(back(once))
+        assert out["given_back"] == 30000 - kept and back(once).status_code in (409, 422)
+        now = lease(ls["id"])
+        assert (now["to_refund"], now["arrears"]) == (0, 0) and {s["period"]: s["paid"] for s in now["schedule"]} == {two: 30000, LAST: kept, month(): 0}
+        assert round(sum(p["amount"] for p in now["payments"]), 2) == 30000 + kept
+        assert not any(x["id"] == ls["id"] for x in items(a, "/leases", status="deposit"))
+        st = statement(oid)
+        assert st["rent_collected"] == 30000 + kept and any("given back to the tenant" in x["text"] for x in st["lines"])
+        gone, moved = next(p for p in now["payments"] if p["amount"] < 0 and p["method"] == "upi"), next(p for p in now["payments"] if p["method"] == "moved")
+        assert is_pdf(a.get(f"{API}/rent-payments/{gone['id']}/receipt.pdf"))
+        assert login("director").post(f"{API}/rent-payments/{moved['id']}/reverse", json={"reason": "TEST"}).status_code == 422
+        ok(login("director").post(f"{API}/rent-payments/{gone['id']}/reverse", json={"reason": "Transfer came back"}))
+        assert lease(ls["id"])["to_refund"] == 30000 - kept, "it is to be given back again"
+
+    def test_a_cheque_that_bounces_after_rent_went_back(self):
+        ls = make_lease(start=first_of(-1), end=day(300), rent=30000)
+        r = ok(pay_rent(ls["id"], 30000, period=LAST))
+        ok(admin().post(f"{API}/leases/{ls['id']}/terminate", json={"end_date": f"{LAST}-10", "reason": "TEST"}))
+        kept = lease(ls["id"])["schedule"][0]["amount"]
+        ok(admin().post(f"{API}/leases/{ls['id']}/rent-back", json={"date": day(0), "idempotency_key": key()}))
+        ok(login("director").post(f"{API}/rent-payments/{r['id']}/reverse", json={"reason": "Cheque returned"}))
+        assert lease(ls["id"])["arrears"] == 30000, "the rent, and what was given back"
+        assert kept < 30000 and pay_rent(ls["id"], 30000).status_code == 200
+
     def test_lists_tell_what_needs_attention(self):
         ls = make_lease(start=first_of(-3), end=day(30), rent=5000)
         rows = ok(admin().get(f"{API}/leases", params={"status": "ending", "limit": 200}))

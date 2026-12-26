@@ -10,24 +10,23 @@ from app.core.db import db
 from app.core.ids import new_id
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import given
+from app.core.text import MOMENT, MaybeDay, given
 from app.domain.leads import LEAD_STAGES
 from app.services.leads import add_activity, set_stage
 
 router = APIRouter()
-WHEN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$"
 
 
 class VisitIn(BaseModel):
     property_id: str
-    scheduled_at: str = Field(pattern=WHEN)
+    scheduled_at: str = Field(pattern=MOMENT)
     notes: Optional[str] = Field(None, max_length=1000)
 
 
 class VisitPatch(BaseModel):
     status: Literal["requested", "scheduled", "completed", "cancelled", "no_show"]
     feedback: Optional[str] = Field(None, max_length=2000)
-    scheduled_at: Optional[str] = Field(None, pattern=WHEN)
+    scheduled_at: Optional[str] = Field(None, pattern=MOMENT)
 
 
 @router.post("/leads/{lid}/site-visits")
@@ -54,7 +53,7 @@ async def schedule_visit(lid: str, body: VisitIn, user=Depends(require("leads", 
 
 
 @router.get("/site-visits")
-async def list_visits(status: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None, property_id: Optional[str] = None,
+async def list_visits(status: Optional[str] = None, frm: MaybeDay = None, to: MaybeDay = None, property_id: Optional[str] = None,
                       page: Page = Depends(paging), user=Depends(require("leads", "r"))):
     """status: upcoming, waiting (asked for, not yet confirmed), overdue (time passed, no result), or one exact status."""
     f = {**branch_filter(user), **given(property_id=property_id)}

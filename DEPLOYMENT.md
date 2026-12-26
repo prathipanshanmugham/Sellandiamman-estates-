@@ -156,6 +156,15 @@ into the new form once (`Migration … done` in `docker compose logs backend`). 
 people into the new form. Addresses, logins, papers and links stay the same. Look at `docker compose logs backend | grep -i
 migration` once afterwards.
 
+Back to the version before, if you ever must. The data has to go back as well, because the older version does not know the
+new form; what was entered since the backup is lost:
+
+```bash
+git checkout 359ec6b && docker compose up -d --build       # 359ec6b is the version of 6 November
+./scripts/restore.sh backups/db-<just before the update>.gz
+git checkout claude/production-ready                       # later, before the next update
+```
+
 ## 9. Good to know
 
 - **One backend process.** Reminders and the limits for visitors live in its memory, so keep one backend container.

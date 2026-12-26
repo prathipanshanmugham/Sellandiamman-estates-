@@ -11,10 +11,11 @@ from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
 from app.domain.money import r2, rupees
-from app.domain.rent import add_paid, allocate, months_of, period_text, rent_position
+from app.domain.rent import add_paid, allocate, even_out, months_of, period_text, rent_position
 from app.services.ledger import post_ledger
 
 BUSY = "Someone else is changing this lease. Please try again."
+MOVED = "moved"  # not money that came in: rent paid too much for one month that covers another
 
 
 async def lease_or_404(lid, user, fields=None):
@@ -88,25 +89,54 @@ async def record_rent(lease, amount, method, day, key, user, period=None, refere
             if used:
                 await return_to_deposit(lease, used, amount, user, "rent was not recorded")
             raise
-        rows, batch = [], new_id()
-        for i, (month, part) in enumerate(parts):
-            p = {"id": new_id(), "batch_id": batch, "lease_id": lease["id"], "lease_code": lease["code"], "owner_id": lease.get("owner_id"),
-                 "property_id": lease["property_id"], "branch_id": lease.get("branch_id"), "tenant_name": lease["tenant_name"],
-                 "mgmt_fee_pct": lease.get("mgmt_fee_pct") or 0, "period": month, "amount": part, "method": method, "reference": reference,
-                 "date": day, "idempotency_key": key if i == 0 else f"{key}:{month}", "deposit_move_id": used, "source": source,
-                 "statement_id": None, "receipt_no": await next_code("rent_receipt", "RR-", 5), "by": user["id"],
-                 "by_name": user.get("name"), "created_at": now_iso()}
-            await db.rent_payments.insert_one(dict(p))
-            await post_ledger("owner_funds", "in", part, "rent", p["id"], f"Rent {period_text(month)} {lease['code']} received on behalf of owner",
-                              user, lease.get("owner_id"), "rent_collected", lease.get("branch_id"))
-            rows.append(p)
+        rows = await _receipts(lease, parts, method, day, key, user, reference, source, used)
     await audit(user, "rent_recorded", "leases", lease["id"], {"amount": amount, "months": [p["period"] for p in rows]})
     return rows
+
+
+async def _receipts(lease, parts, method, day, key, user, reference=None, source="staff", used=None):
+    """A receipt and a ledger entry for each (month, amount). An amount below zero is rent that went back."""
+    rows, batch = [], new_id()
+    for i, (month, part) in enumerate(parts):
+        p = {"id": new_id(), "batch_id": batch, "lease_id": lease["id"], "lease_code": lease["code"], "owner_id": lease.get("owner_id"),
+             "property_id": lease["property_id"], "branch_id": lease.get("branch_id"), "tenant_name": lease["tenant_name"],
+             "mgmt_fee_pct": lease.get("mgmt_fee_pct") or 0, "period": month, "amount": part, "method": method, "reference": reference,
+             "date": day, "idempotency_key": key if i == 0 else f"{key}:{i}", "deposit_move_id": used, "source": source,
+             "statement_id": None, "receipt_no": await next_code("rent_receipt", "RR-", 5), "by": user["id"],
+             "by_name": user.get("name"), "created_at": now_iso()}
+        await db.rent_payments.insert_one(dict(p))
+        what = "received on behalf of owner" if part > 0 else "moved to another month" if method == MOVED else "given back to the tenant"
+        await post_ledger("owner_funds", "in" if part > 0 else "out", abs(part), "rent", p["id"], f"Rent {period_text(month)} {lease['code']} {what}",
+                          user, lease.get("owner_id"), "rent_collected", lease.get("branch_id"))
+        rows.append(p)
+    return rows
+
+
+async def give_back_rent(lease, method, day, reference, key, user):
+    """Settles rent that was paid for days after the lease ended. It comes out of the owner's money, so the owner's next
+    statement takes it off."""
+    check_received_on(day)
+    async with only_once(f"rent:{key}", "This was recorded already"):
+        moves, back = [], []
+
+        def settle(ls):
+            nonlocal moves, back
+            moves, back = even_out(ls["schedule"])
+            if not moves and not back:
+                raise HTTPException(422, "No rent was paid too much on this lease")
+            return add_paid(ls["schedule"], moves + back)
+        await move_balance(lease["id"], settle)
+        rows = await _receipts(lease, moves, MOVED, day, f"{key}:moved", user) + await _receipts(lease, back, method, day, key, user, reference)
+    out = r2(-sum(amount for _, amount in back))
+    await audit(user, "rent_given_back", "leases", lease["id"], {"amount": out, "moved": r2(sum(amount for _, amount in moves if amount > 0))})
+    return {"given_back": out, "receipts": rows}
 
 
 async def undo_rent(p, reason, user):
     """Takes a rent receipt back (cheque returned, entered by mistake): the month is unpaid again. When the owner was
     already given this rent, their next statement takes it off."""
+    if p["method"] == MOVED:
+        raise HTTPException(422, "This only moved money from one month to another")
     r = await db.rent_payments.update_one({"id": p["id"], "reversed": {"$ne": True}}, {"$set": {
         "reversed": True, "reversed_on": today_str(), "reversed_reason": reason, "reversed_by": user["name"], "reversal_statement_id": None}})
     if not r.modified_count:

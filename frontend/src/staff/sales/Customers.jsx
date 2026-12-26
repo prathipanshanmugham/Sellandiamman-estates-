@@ -41,7 +41,7 @@ export default function Customers() {
     <div>
       <PageHeader title="Customers" sub="One record for each person or business, with everything they do with us.">
         <More items={[w && ["Possible duplicates", () => set({ twins: "1" }), { testid: "customer-dups-btn" }], can("customers", "e") && ["Export this list (CSV)", () => openFile("/customers/export.csv", filters, "Customers"), { testid: "customer-export-btn" }], w && can("customers", "e") && ["Import from a CSV file", () => document.getElementById("customer-import").click()],
-          w && can("customers", "e") && ["What the CSV needs", () => dialog.notice({ title: "Columns of the CSV file", body: "Needed: name, phone.\nAlso read: email, type, city, locality, address, organisation, tags, notes, language." })]]} />
+          w && can("customers", "e") && ["What the CSV needs", () => dialog.notice({ title: "Columns of the CSV file", body: "Needed: name, phone (or email).\nAlso read: type, town, locality, address, company, second number, GSTIN, tags, notes, language, marketing consent (yes or no).\n\nType is one of: buyer, seller, owner, tenant, landlord, investor, business, guest." })]]} />
         <input id="customer-import" type="file" accept=".csv,text/csv" className="hidden" onChange={bring} data-testid="customer-import-btn" />
         {w && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-customer-btn">Add a customer</button>}
       </PageHeader>

@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import HTTPException
 
-from app.core.access import can, home_branch, reach, scope
+from app.core.access import can, forget_everyone, home_branch, reach, scope
 from app.core.clock import day_start, now, now_iso, today_str
 from app.core.db import db
 from app.core.errors import AlreadyThere
@@ -40,7 +40,7 @@ def new_customer(data, user=None):
     method = data.get("consent_method") or data.get("source") or "form"
     types = [t for t in dict.fromkeys(data.get("types") or []) if t in TYPES]
     return {"id": new_id(), "code": data["code"], "name": (data.get("name") or "Customer").strip()[:120], "phone": data.get("phone"),
-            "alt_phone": data.get("alt_phone"), "email": (data.get("email") or "").strip().lower() or None,
+            "alt_phone": phone_or_none(data.get("alt_phone")), "email": (data.get("email") or "").strip().lower() or None,
             "kind": data.get("kind") or ("business" if "business" in types else "individual"), "organization": data.get("organization"), "types": types,
             "tags": clean_tags(data.get("tags")), "city": data.get("city"), "locality": data.get("locality"), "address": data.get("address"),
             "language": data.get("language") or "english", "preferred_contact": data.get("preferred_contact") or "phone",
@@ -71,9 +71,9 @@ async def upsert_customer(data, user=None):
         return c
     upd, op = {"last_activity_at": now_iso(), "updated_at": now_iso()}, {}
     if known_staff:
-        for k in ("email", "city", "locality", "organization", "address"):
+        for k in ("email", "city", "locality", "organization", "address", "notes", "gstin", "alt_phone"):
             if data.get(k) and not c.get(k):
-                upd[k] = email if k == "email" else data[k]
+                upd[k] = email if k == "email" else phone_or_none(data[k]) if k == "alt_phone" else data[k]
     for k in ("branch_id", "rm_id"):
         if data.get(k) and not c.get(k):
             upd[k] = data[k]
@@ -85,6 +85,18 @@ async def upsert_customer(data, user=None):
         op["$addToSet"] = {"types": {"$each": types}}
     await db.customers.update_one({"id": c["id"]}, {"$set": upd, **op})
     return {**c, **upd, "types": sorted(set((c.get("types") or []) + types))}
+
+
+async def customer_named(cid):
+    """The customer a request points at; when two records were merged, the one that was kept."""
+    for _ in range(5):
+        c = await db.customers.find_one({"id": cid, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "merged_into": 1}) if cid else None
+        if not cid or (c and not c.get("merged_into")):
+            return cid or None
+        cid = c and c["merged_into"]
+        if not cid:
+            break
+    raise HTTPException(422, "Customer not found")
 
 
 async def link_customer(coll, rid, data, user=None):
@@ -160,6 +172,7 @@ async def merge(src, dst, user):
     await db.customers.update_one({"id": dst["id"]}, {"$set": upd, "$push": {
         "notes_log": {"$each": log}, "consent_history": {"$each": src.get("consent_history") or []}}})
     await db.customers.update_one({"id": src["id"]}, {"$set": {"merged_into": dst["id"], "phone": None, "merged_phone": src.get("phone"), "updated_at": now_iso()}})
+    forget_everyone()  # their logins belong to the record that was kept, from this moment on
 
 
 # ---------------- Everything that happened with a customer ----------------
@@ -180,7 +193,7 @@ async def timeline(c, user, limit=300):
         rows("leads", "lead_activities", of_leads, ("lead_id", "created_at", "kind", "notes", "user_name"), 1000),
         rows("leads", "site_visits", of_leads, ("lead_id", "scheduled_at", "status", "property_code", "property_title"), 300),
         rows("deals", "deals", {"$or": [mine, of_leads], "deleted": {"$ne": True}}, ("id", "code", "stage", "closed_at", "created_at"), 100),
-        rows("leases", "rent_payments", {**of_leases, "reversed": {"$ne": True}}, ("date", "period", "receipt_no", "amount"), 500),
+        rows("leases", "rent_payments", {**of_leases, "reversed": {"$ne": True}}, ("date", "period", "receipt_no", "amount", "method"), 500),
         rows("investors", "investments", {"investor_id": (investor or {}).get("id")}, ("date", "project_name", "amount"), 100),
         rows("maintenance", "tickets", mine, ("id", "code", "title", "status", "created_at"), 100))
     ev += [{"at": a["created_at"], "kind": a["kind"], "title": a.get("notes") or a["kind"], "by": a.get("user_name"), "link": f"/erp/leads/{a['lead_id']}"} for a in acts]
@@ -188,7 +201,8 @@ async def timeline(c, user, limit=300):
             "link": f"/erp/leads/{v['lead_id']}"} for v in visits]
     ev += [{"at": d.get("closed_at") or d["created_at"], "kind": "deal", "title": f"Deal {d['code']} · {d['stage']}", "link": f"/erp/deals/{d['id']}"} for d in deals]
     ev += [{"at": x["created_at"], "kind": "lease", "title": f"Lease {x['code']} · {x['property_title']}", "link": f"/erp/leases/{x['id']}"} for x in leases]
-    ev += [{"at": p["date"], "kind": "rent", "title": f"Rent for {period_text(p['period'])} paid · {p['receipt_no']}", "amount": p["amount"]} for p in rents]
+    ev += [{"at": p["date"], "kind": "rent", "title": f"Rent for {period_text(p['period'])} {'paid' if p['amount'] > 0 else 'given back'} · {p['receipt_no']}", "amount": abs(p["amount"])}
+           for p in rents if p["method"] != "moved"]
     ev += [{"at": b["check_in"], "kind": "stay", "title": f"Stay {b['code']} · {b['property_title']} ({b['nights']} nights, {PLATFORMS.get(b['platform'], (b['platform'],))[0]})",
             "amount": b.get("gross"), "link": f"/erp/short-stay?booking={b['id']}"} for b in bookings]
     ev += [{"at": m["date"], "kind": "investment", "title": f"Invested in {m.get('project_name')}", "amount": m["amount"],

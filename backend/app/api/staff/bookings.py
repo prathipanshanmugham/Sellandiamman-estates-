@@ -9,7 +9,7 @@ from app.core.clock import days_between, now_iso, today_str
 from app.core.db import db
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings_cached
-from app.core.text import DATE, given, search
+from app.core.text import DATE, MaybeDay, given, search
 from app.domain.money import rupees
 from app.domain.stays import PLATFORMS
 from app.services import stays as S
@@ -38,7 +38,7 @@ class BookingPatch(BaseModel):
 
 
 class StatusIn(BaseModel):
-    status: str = Field(max_length=20)
+    status: str = Field(pattern=r"^(confirmed|declined|checked_in|completed|no_show)$")
     reason: Optional[str] = Field(None, max_length=300)
     kept_amount: Optional[float] = Field(None, ge=0)  # money kept from a guest who never came
 
@@ -68,7 +68,7 @@ def _groups(today):
 
 @router.get("/bookings")
 async def list_bookings(status: Optional[str] = None, property_id: Optional[str] = None, platform: Optional[str] = None, q: Optional[str] = None,
-                        frm: Optional[str] = None, to: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("shortstay", "r"))):
+                        frm: MaybeDay = None, to: MaybeDay = None, page: Page = Depends(paging), user=Depends(require("shortstay", "r"))):
     """status: upcoming, staying, arriving, leaving, requested, conflict, needs_details, to_settle, past, cancelled, all, or one exact status."""
     status = None if status == "all" else status
     base, groups = scope(user, "shortstay"), _groups(today_str())

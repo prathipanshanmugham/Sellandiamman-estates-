@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FileDown } from "lucide-react";
 import { openFile } from "../../shared/api";
-import { fmtDate, fmtMonth, inr, label, nth, payMethod, plural, today } from "../../shared/format";
+import { fmtDate, fmtMonth, inr, label, nth, payMethod, plural, rentFor, today } from "../../shared/format";
 import { useFilters, useGet } from "../../shared/load";
 import { Badge, DataTable, Do, Facts, Line, Load, Section } from "../../shared/view";
 import { Empty, Title } from "../parts";
@@ -29,7 +29,7 @@ function Lease({ id }) {
             <DataTable testid={`tenant-schedule-${l.code}`} rows={shown.map((s) => ({ ...s, id: s.period }))} columns={[{ key: "period", label: "Month", m: "title", render: (s) => fmtMonth(s.period) }, { key: "due_date", label: "By", render: (s) => fmtDate(s.due_date) }, { key: "amount", label: "Rent", right: true, render: (s) => inr(s.amount) }, { key: "paid", label: "Paid", right: true, render: (s) => inr(s.paid) }, { key: "st", label: "", m: "badge", render: (s) => { const [tone, text] = state(s, now); return <Badge v="x" tone={tone} text={text} />; } }]} />
             {shown.length < l.schedule.length && <button type="button" className="tap mt-2 text-sm text-slate-600 underline" onClick={() => setAll(true)}>All {l.schedule.length} months</button>}
           </Section>
-          <Section title="Receipts"><DataTable testid={`tenant-receipts-${l.code}`} rows={l.payments} empty="No rent received yet." columns={[{ key: "receipt_no", label: "Receipt", m: "top" }, { key: "period", label: "For", m: "title", render: (p) => `Rent ${fmtMonth(p.period)}` }, { key: "date", label: "Received", render: (p) => fmtDate(p.date) }, { key: "method", label: "How", render: (p) => payMethod(p.method) }, { key: "amount", label: "Amount", right: true, render: (p) => inr(p.amount) }, { key: "pdf", label: "", render: (p) => <button type="button" className="btn-line btn-sm" onClick={() => openFile(`/tenant/rent-receipts/${p.id}/pdf`, null, `Rent receipt ${p.receipt_no}`)} data-testid={`tenant-receipt-${p.receipt_no}`}><FileDown size={14} />PDF</button> }]} /></Section>
+          <Section title="Receipts"><DataTable testid={`tenant-receipts-${l.code}`} rows={l.payments} empty="No rent received yet." columns={[{ key: "receipt_no", label: "Receipt", m: "top" }, { key: "period", label: "For", m: "title", render: (p) => `Rent ${rentFor(p)}` }, { key: "date", label: "Date", render: (p) => fmtDate(p.date) }, { key: "method", label: "How", render: (p) => payMethod(p.method) }, { key: "amount", label: "Amount", right: true, render: (p) => inr(p.amount) }, { key: "pdf", label: "", render: (p) => p.method !== "moved" && <button type="button" className="btn-line btn-sm" onClick={() => openFile(`/tenant/rent-receipts/${p.id}/pdf`, null, `Rent receipt ${p.receipt_no}`)} data-testid={`tenant-receipt-${p.receipt_no}`}><FileDown size={14} />PDF</button> }]} /></Section>
           {(l.deposit_movements.length > 0 || l.handovers.length > 0) && <Section title="Deposit and keys">{l.deposit_movements.map((m, i) => <Line key={i} title={`${m.direction === "in" ? "Deposit received" : "Deposit given back"}: ${inr(m.amount)}`} sub={[fmtDate(m.created_at), m.reason].filter(Boolean).join(" · ")} />)}{l.handovers.map((h, i) => <Line key={`h${i}`} title={label(h.kind)} sub={[fmtDate(h.date), h.meter_readings && `meters ${h.meter_readings}`, h.notes].filter(Boolean).join(" · ")} />)}</Section>}
           {pay.windows}
         </div>);

@@ -5,19 +5,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.access import branch_filter, can, check_branch, home_branch, reach, require, scope, takes_money
+from app.core.access import branch_filter, can, home_branch, reach, require, scope, takes_money
 from app.core.audit import audit
 from app.core.clock import days_between, now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, search, tidy_phones
+from app.core.text import DATE, MaybeDay, one_of, search, tidy_phones
 from app.documents.invoices import invoice_pdf_bytes, receipt_pdf_bytes
 from app.domain.money import INV_TYPES, r2, rupees
 from app.domain.rent import LEDGERS
 from app.services.approvals import ask_approval
+from app.services.customers import customer_named
 from app.services.invoices import OPEN, apply_credit_note, create_invoice_doc, invoice_or_404, invoice_view, receive_payment
 from app.services.ledger import post_ledger
+from app.services.people import check_our_branch, there
 from app.services.places import head_office_id
 from app.services.rent import lease_or_404
 from app.services.reversals import entry_for, undo_or_ask
@@ -32,7 +34,7 @@ class LineIn(BaseModel):
 
 
 class InvoiceIn(BaseModel):
-    type: str
+    type: str = Field(pattern=one_of(*INV_TYPES))
     customer_name: str = Field(min_length=2, max_length=150)
     customer_phone: Optional[str] = None
     customer_gstin: Optional[str] = Field(None, max_length=15)
@@ -76,8 +78,8 @@ class ExpenseIn(BaseModel):
 
 # ---------------- Invoices ----------------
 @router.get("/invoices")
-async def list_invoices(status: Optional[str] = None, type: Optional[str] = None, q: Optional[str] = None, frm: Optional[str] = None,
-                        to: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("finance", "r"))):
+async def list_invoices(status: Optional[str] = None, type: Optional[str] = None, q: Optional[str] = None, frm: MaybeDay = None,
+                        to: MaybeDay = None, page: Page = Depends(paging), user=Depends(require("finance", "r"))):
     """status: open, overdue, or one of issued, partially_paid, paid, credited."""
     today, f = today_str(), scope(user, "finance")
     if status in ("open", "overdue"):
@@ -102,9 +104,8 @@ async def list_invoices(status: Optional[str] = None, type: Optional[str] = None
 async def new_invoice(body: InvoiceIn, user=Depends(require("finance", "w"))):
     if body.type not in INV_TYPES:
         raise HTTPException(422, "Choose what the invoice is for")
-    if body.branch_id:
-        check_branch(user, body.branch_id)
-    return await create_invoice_doc(tidy_phones(body.model_dump(), "customer_phone"), user)
+    await check_our_branch(user, body.branch_id)
+    return await create_invoice_doc({**tidy_phones(body.model_dump(), "customer_phone"), "customer_id": await customer_named(body.customer_id)}, user)
 
 
 @router.get("/invoices/{iid}")
@@ -202,7 +203,7 @@ async def reverse(eid: str, body: ReverseIn, user=Depends(require("finance", "w"
 # ---------------- Ledger ----------------
 @router.get("/ledger")
 async def ledger(ledger: Optional[str] = None, ref_id: Optional[str] = None, account: Optional[str] = None, q: Optional[str] = None,
-                 frm: Optional[str] = None, to: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("finance", "r"))):
+                 frm: MaybeDay = None, to: MaybeDay = None, page: Page = Depends(paging), user=Depends(require("finance", "r"))):
     f = branch_filter(user)
     for k, v in (("ledger", ledger), ("ref_id", ref_id), ("account", account)):
         if v:
@@ -230,7 +231,7 @@ async def balances(user=Depends(require("finance", "r"))):
 
 # ---------------- Expenses ----------------
 @router.get("/expenses")
-async def list_expenses(category: Optional[str] = None, q: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None,
+async def list_expenses(category: Optional[str] = None, q: Optional[str] = None, frm: MaybeDay = None, to: MaybeDay = None,
                         page: Page = Depends(paging), user=Depends(require("finance", "r"))):
     f = scope(user, "finance")
     if category:
@@ -249,16 +250,15 @@ async def list_expenses(category: Optional[str] = None, q: Optional[str] = None,
 async def new_expense(body: ExpenseIn, user=Depends(require("finance", "w"))):
     if body.date > today_str():
         raise HTTPException(422, "The date cannot be in the future")
-    if body.branch_id:
-        check_branch(user, body.branch_id)
+    await check_our_branch(user, body.branch_id)
     branch, owner_id = body.branch_id, body.owner_id
     if body.property_id:
         prop = await db.properties.find_one({"id": body.property_id, "deleted": {"$ne": True}}, {"_id": 0, "branch_id": 1, "owner_id": 1})
         if not prop:
             raise HTTPException(404, "Property not found")
         branch, owner_id = branch or prop.get("branch_id"), owner_id or prop.get("owner_id")
-    if body.paid_from == "owner_funds" and not (owner_id and await db.owners.find_one({"id": owner_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1})):
-        raise HTTPException(422, "Choose the owner whose money pays for this")
+    if (body.paid_from == "owner_funds" or body.owner_id) and not await there("owners", [owner_id]):
+        raise HTTPException(422, "Choose the owner whose money pays for this" if body.paid_from == "owner_funds" else "Owner not found")
     amount, gst = r2(body.amount), r2(body.gst_amount)
     e = {"id": new_id(), "code": await next_code("expense", "EXP-", 5), **body.model_dump(), "amount": amount, "gst_amount": gst,
          "owner_id": owner_id if body.paid_from == "owner_funds" else body.owner_id, "branch_id": branch or home_branch(user) or await head_office_id(),

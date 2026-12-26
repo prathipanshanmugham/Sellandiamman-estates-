@@ -12,7 +12,7 @@ from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, search
+from app.core.text import DATE, MONTH, one_of, search
 from app.documents.receipts import bill_receipt_pdf_bytes
 from app.domain.money import r2, rupees
 from app.domain.rent import BILL_KINDS, PAY_METHODS, compute_amount, period_text
@@ -25,7 +25,7 @@ router = APIRouter()
 
 
 class ChargeIn(BaseModel):
-    kind: str
+    kind: str = Field(pattern=one_of(*BILL_KINDS))
     label: Optional[str] = Field(None, max_length=80)
     period: str = Field(pattern=MONTH)
     period_to: Optional[str] = Field(None, pattern=MONTH)
@@ -133,6 +133,8 @@ async def delete_charge(cid: str, user=Depends(require("leases", "w"))):
     c = await charge_or_404(cid, user)
     if c.get("paid") or await db.charge_payments.find_one({"charge_id": cid}, {"_id": 0, "id": 1}):
         raise HTTPException(422, "A bill with payments cannot be removed. Let the tenant off what is left instead.")
+    if c.get("work_order_id"):
+        raise HTTPException(422, f"This bill comes from repair {c.get('notes') or ''}. Reopen the repair, or let the tenant off instead.")
     await db.lease_charges.delete_one({"id": cid})
     await db.payment_notices.update_many({"charge_id": cid, "status": "pending"}, {"$set": {
         "status": "rejected", "reason": "This bill was removed", "handled_by": user["name"], "handled_at": now_iso()}})

@@ -9,6 +9,8 @@ asked for before is still there, at the same addresses, with the same logins. Mo
 - **Costs paid from an owner's money are taken off** the payout. A month with more repairs than rent is carried forward.
 - **First and last month by the day.** A lease from the 15th charged two full months too much over the year. A lease that
   has ended stops adding rent, and what is still open can be collected.
+- **Rent paid for days after a tenant left** can be given back. It first covers months that are still open, the rest goes to
+  the tenant, and the owner's next statement takes it off. The to-do list names the tenants who still get money back.
 - **Nothing is saved twice** by a double click, a lost connection or two people at the same time: rent, bills, payments,
   payouts, bookings, new records.
 - **Reversals undo what they reverse** (the invoice, the rent, the expense), and need a second person.
@@ -65,7 +67,7 @@ asked for before is still there, at the same addresses, with the same logins. Mo
 
 ## For whoever works on the code
 - `backend/app` in clear layers and `frontend/src` in site, signin, portal, staff and shared; see the README.
-- 227 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
+- 229 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
 - 40 unused packages, 41 unused components and a 4,700-line second copy of the server's rules for the preview are gone.
 
 After the update, stays that the old version had already settled wait once more in the owner's next statement: leave out the

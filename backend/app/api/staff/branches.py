@@ -12,6 +12,7 @@ from app.core.ids import new_id
 from app.core.roles import PORTAL_ROLES
 from app.core.text import same_text, tidy_phones
 from app.services import catalogue
+from app.services.people import check_assignee, check_our_branch
 from app.services.places import all_places, ensure_city, ensure_place, place_slug, place_tree, places_changed
 
 router = APIRouter()
@@ -64,6 +65,7 @@ async def branches(user=Depends(staff_user)):
 async def new_branch(body: BranchIn, user=Depends(require("settings", "w"))):
     if await db.branches.find_one({"name": same_text(body.name)}):
         raise HTTPException(409, "A branch with this name already exists")
+    await check_assignee(body.manager_id)
     data = tidy_phones(body.model_dump(exclude={"move_to"}), "phone", "whatsapp")
     bid = f"br-{place_slug(body.name)}"
     if await db.branches.find_one({"id": bid}):
@@ -113,6 +115,8 @@ async def edit_branch(bid: str, body: BranchPatch, user=Depends(require("setting
             del upd[k]
     if upd.get("name") and await db.branches.find_one({"name": same_text(upd["name"]), "id": {"$ne": bid}}):
         raise HTTPException(409, "A branch with this name already exists")
+    if upd.get("manager_id") != b.get("manager_id"):
+        await check_assignee(upd.get("manager_id"))
     if upd.get("is_head_office") is False and b.get("is_head_office"):
         raise HTTPException(422, "Tick 'Head office' on the branch that becomes the head office instead")
     if upd.get("active") is False and b.get("active") is not False:
@@ -156,6 +160,7 @@ async def add_location(body: PlaceIn, user=Depends(staff_user)):
         raise HTTPException(403, "Only administrators can add a new town")
     if not town and not (can(user, "properties", "w") or can(user, "settings", "w")):
         raise HTTPException(403, "Your role may not do this")
+    await check_our_branch(user, body.branch_id)
     if town:
         if await db.locations.find_one({"kind": "city", "name": same_text(body.name)}):
             raise HTTPException(409, f"{body.name} is already in the list")
@@ -185,6 +190,7 @@ async def edit_location(lid: str, body: PlacePatch, user=Depends(require("settin
     name = (upd.pop("name", None) or "").strip()
     if upd.get("active", True) is None:
         del upd["active"]
+    await check_our_branch(user, upd.get("branch_id"))
     if name and name != loc["name"]:
         clash = {"kind": loc["kind"], "name": same_text(name), "id": {"$ne": lid}, **({} if town else {"city": same_text(loc["city"])})}
         if await db.locations.find_one(clash):

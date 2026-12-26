@@ -10,7 +10,7 @@ from app.core.clock import now_iso, say_days, today_ist, today_str
 from app.core.db import db
 from app.core.notify import notify_roles
 from app.core.security import rate_limit
-from app.core.text import DATE, normalize_phone
+from app.core.text import DATE, Day, normalize_phone
 from app.domain import ical
 from app.domain.listings import is_public
 from app.domain.money import r2, rupees
@@ -86,7 +86,7 @@ def _check_dates(p, check_in, check_out, guests):
 
 
 @router.get("/public/properties/{listing_id}/quote")
-async def quote(listing_id: str, check_in: str, check_out: str, guests: int = 1, request: Request = None):
+async def quote(listing_id: str, check_in: Day, check_out: Day, guests: int = 1, request: Request = None):
     """The price for these dates, exactly as the request will be priced."""
     rate_limit(request, "stay_quote", 60, 60)
     p = await _home(listing_id)

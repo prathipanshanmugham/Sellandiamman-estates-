@@ -7,18 +7,18 @@ import json
 import re
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.core.access import can, check_branch, home_branch, is_scoped, require, scope
+from app.core.access import can, home_branch, is_scoped, require, scope
 from app.core.audit import audit
 from app.core.clock import ist_day, now_iso, today_str
 from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.ids import next_code
 from app.core.paging import Page, find_page, paging
-from app.core.text import csv_cell, normalize_phone
+from app.core.text import FOR_EXCEL, csv_cell, csv_rows, normalize_phone
 from app.services import customers as C
 from app.services.leads import anonymise_lead_record
 from app.services.logins import (
@@ -31,6 +31,7 @@ from app.services.logins import (
     may_manage_login,
     set_active,
 )
+from app.services.people import check_assignee, check_our_branch
 from app.services.places import head_office_id
 
 router = APIRouter()
@@ -70,7 +71,7 @@ class CustomerIn(CustomerPatch):
 @router.get("/customers")
 async def list_customers(q: Optional[str] = None, type: Optional[str] = None, tag: Optional[str] = None,
                          city: Optional[str] = None, consent: Optional[str] = None, kyc: Optional[str] = None,
-                         inactive_days: Optional[int] = None, sort: str = "recent", page: Page = Depends(paging),
+                         inactive_days: Optional[int] = Query(None, ge=1, le=36500), sort: str = "recent", page: Page = Depends(paging),
                          user=Depends(require("customers", "r"))):
     order = {"name": [("name", 1)], "activity": [("last_activity_at", -1)]}.get(sort, [("created_at", -1)])
     mine = C.customer_filter(user)
@@ -88,8 +89,8 @@ async def new_customer(body: CustomerIn, user=Depends(require("customers", "w"))
     dup = await db.customers.find_one(C.by_phone(phone), {"_id": 0, "id": 1, "code": 1, "name": 1})
     if dup and not body.force:
         raise AlreadyThere(f"{dup['name']} ({dup['code']}) already has this mobile number", "customer", dup["id"])
-    if body.branch_id:
-        check_branch(user, body.branch_id)
+    await check_our_branch(user, body.branch_id)
+    await check_assignee(body.rm_id)
     alt = normalize_phone(body.alt_phone) if body.alt_phone else None
     c = C.new_customer({**body.model_dump(), "code": await next_code("customer", "SE-C-", 5), "consent_method": "staff",
                         # a forced second record keeps the shared number as its alternate, so look-ups by mobile still find the first
@@ -129,12 +130,13 @@ async def duplicates(user=Depends(require("customers", "w"))):
 
 @router.get("/customers/export.csv")
 async def export_csv(q: Optional[str] = None, type: Optional[str] = None, tag: Optional[str] = None, city: Optional[str] = None,
-                     consent: Optional[str] = None, kyc: Optional[str] = None, inactive_days: Optional[int] = None,
+                     consent: Optional[str] = None, kyc: Optional[str] = None, inactive_days: Optional[int] = Query(None, ge=1, le=36500),
                      user=Depends(require("customers", "e"))):
     """The list as filtered on the screen."""
     cols = ["code", "name", "phone", "email", "kind", "organization", "types", "tags", "city", "locality", "language",
             "preferred_contact", "marketing_consent", "whatsapp_consent", "kyc_status", "source", "created_on", "last_activity_on"]
-    buf, n = io.StringIO(), 0
+    buf, n = io.StringIO(newline=""), 0
+    buf.write(FOR_EXCEL)
     w = csv.writer(buf)
     w.writerow(cols)
     async for c in db.customers.find(C.customer_filter(user, q, type, tag, city, consent, kyc, inactive_days), C.CUSTOMER_LIST_FIELDS).sort("created_at", -1):
@@ -149,14 +151,17 @@ async def export_csv(q: Optional[str] = None, type: Optional[str] = None, tag: O
                              headers={"Content-Disposition": "attachment; filename=customers.csv"})
 
 
+# What a list may bring besides the name, the phone, the kind of customer and tags: {ours: other names of the column}
+IMPORTED = {"email": (), "city": ("town",), "locality": (), "address": (), "organization": ("organisation", "company"), "notes": (), "language": (),
+            "alt_phone": ("second_number",), "gstin": ()}
+
+
 @router.post("/customers/import")
 async def import_csv(file: UploadFile = File(...), user=Depends(require("customers", "e"))):
     if not can(user, "customers", "w"):
         raise HTTPException(403, "You do not have permission for this action")
-    raw = (await file.read())[:3_000_000].decode("utf-8-sig", errors="ignore")
     created, updated, errors = 0, 0, []
-    for i, row in enumerate(csv.DictReader(io.StringIO(raw)), start=2):
-        row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
+    for i, row in csv_rows(await file.read(), ("name",)):
         try:
             if not row.get("name") or not (row.get("phone") or row.get("email")):
                 raise ValueError("Name and phone (or email) are needed")
@@ -166,8 +171,10 @@ async def import_csv(file: UploadFile = File(...), user=Depends(require("custome
             wrong = [t for t in types if t and t not in C.TYPES]
             if wrong:
                 raise ValueError(f"unknown type '{wrong[0]}'. Use {', '.join(C.TYPES)}")
-            c = await C.upsert_customer({"name": row["name"], "phone": phone, "email": row.get("email"), "types": types, "city": row.get("city"),
-                                         "locality": row.get("locality"), "source": "import",
+            said = {k: next((row[x] for x in (k, *also) if row.get(x)), None) for k, also in IMPORTED.items()}
+            language = (said.pop("language") or "").lower()
+            c = await C.upsert_customer({**said, "name": row["name"], "phone": phone, "types": types, "source": "import",
+                                         "language": language if language in Language.__args__ else None,
                                          "marketing_consent": (row.get("marketing_consent") or "").lower() in ("yes", "true", "1", "y")}, user)
             if row.get("tags"):
                 await db.customers.update_one({"id": c["id"]}, {"$addToSet": {"tags": {"$each": C.clean_tags(re.split(r"[|,;]", row["tags"]))}}})
@@ -210,6 +217,8 @@ async def edit_customer(cid: str, body: CustomerPatch, user=Depends(require("cus
     c = await C.get_customer_or_404(user, cid)
     if c.get("anonymised"):
         raise HTTPException(422, "This customer's personal data was removed on request")
+    if c.get("merged_into"):
+        raise HTTPException(422, "This record was merged into another one. Change that one instead.")
     upd = body.model_dump(exclude_unset=True)
     if is_scoped(user, "customers"):
         upd.pop("rm_id", None)
@@ -229,8 +238,10 @@ async def edit_customer(cid: str, body: CustomerPatch, user=Depends(require("cus
         upd["alt_phone"] = normalize_phone(upd["alt_phone"])
     if upd.get("email"):
         upd["email"] = upd["email"].strip().lower()
-    if upd.get("branch_id"):
-        check_branch(user, upd["branch_id"])
+    if upd.get("branch_id") != c.get("branch_id"):
+        await check_our_branch(user, upd.get("branch_id"))
+    if upd.get("rm_id") != c.get("rm_id"):
+        await check_assignee(upd.get("rm_id"))
     upd["updated_at"] = now_iso()
     await db.customers.update_one({"id": cid}, {"$set": upd})
     await audit(user, "customer_updated", "customers", cid, {k: v for k, v in upd.items() if k != "updated_at" and v != c.get(k)})

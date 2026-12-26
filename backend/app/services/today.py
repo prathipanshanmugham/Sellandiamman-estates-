@@ -65,6 +65,10 @@ def _entries(user):
     if edit("leases"):
         add("leases_ending", "Leases ending within 60 days", False, "/erp/leases?status=ending", "leases", {**scope(user, "leases"), "status": "active", "end_date": {"$lte": _in(60)}},
             ("end_date", 1), ("id", "tenant_name", "property_title", "end_date"), lambda x: {"title": x["tenant_name"], "sub": x["property_title"], "when": x["end_date"], "link": f"/erp/leases/{x['id']}"})
+        add("to_give_back", "Money to give back to tenants who left", False, "/erp/leases?status=deposit", "leases",
+            {**scope(user, "leases"), "status": "ended", "$or": [{"deposit_held": {"$gt": 0}}, {"overpaid": {"$gt": 0}}]}, ("end_date", 1),
+            ("id", "tenant_name", "property_title", "end_date", "deposit_held", "overpaid"),
+            lambda x: {"title": f"{x['tenant_name']} · {rupees((x.get('deposit_held') or 0) + (x.get('overpaid') or 0))}", "sub": x["property_title"], "when": x["end_date"], "link": f"/erp/leases/{x['id']}"})
         add("statements_to_pay", "Owners to pay", True, "/erp/statements?tab=to-pay", "owner_statements", {**seen_by(user), "payout_status": "pending_manual_transfer"}, ("month", 1),
             ("id", "owner_name", "month", "net_payable"), lambda x: {"title": f"{x['owner_name']} · {rupees(x['net_payable'])}", "sub": "Statement ready", "when": x["month"], "link": "/erp/statements?tab=to-pay"})
     if edit("maintenance"):

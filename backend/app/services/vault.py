@@ -128,7 +128,7 @@ def item_view(user, it):
 
 
 async def valid_share(roles, users):
-    roles = [r for r in roles if r in STAFF_ROLE_KEYS]
+    roles, users = [r for r in roles or [] if r in STAFF_ROLE_KEYS], users or []
     ok = {u["id"] for u in await db.users.find({"id": {"$in": users}, "active": True, "role": {"$in": STAFF_ROLE_KEYS}},
                                                {"_id": 0, "id": 1}).to_list(200)} if users else set()
     return roles, [u for u in users if u in ok]

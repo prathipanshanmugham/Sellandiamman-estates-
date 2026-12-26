@@ -1,11 +1,30 @@
-"""Small text helpers used everywhere: phone numbers, safe searches, spreadsheet cells."""
+"""Small text helpers used everywhere: days and months as text, phone numbers, safe searches, spreadsheet cells."""
+import csv
+import io
 import re
+from typing import Annotated, Optional
 
 from fastapi import HTTPException
+from pydantic import BeforeValidator, StringConstraints
 
-DATE = r"^\d{4}-\d{2}-\d{2}$"
-MONTH = r"^\d{4}-\d{2}$"
+# Only days that exist: 31 in the long months, 30 in the others, 29 February in leap years.
+_CENTURY = r"(?:19|20|21)"
+_DAY = (rf"(?:{_CENTURY}\d\d-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|02-(?:0[1-9]|1\d|2[0-8]))"
+        rf"|(?:{_CENTURY}(?:0[48]|[2468][048]|[13579][26])|2000)-02-29)")
+_TIME = r"T(?:[01]\d|2[0-3]):[0-5]\d"
+DATE, MOMENT, DATE_OR_MOMENT = f"^{_DAY}$", f"^{_DAY}{_TIME}$", f"^{_DAY}(?:{_TIME})?$"
+MONTH = rf"^{_CENTURY}\d\d-(?:0[1-9]|1[0-2])$"
+WRITTEN = {DATE: "a day that exists, written like 2026-12-31", MONTH: "a month, written like 2026-12",
+           MOMENT: "a day and a time, written like 2026-12-31T16:30", DATE_OR_MOMENT: "a day, or a day and a time, written like 2026-12-31T16:30"}
+# For what comes with the address of a request
+Day, Month = Annotated[str, StringConstraints(pattern=DATE)], Annotated[str, StringConstraints(pattern=MONTH)]
+MaybeDay, MaybeMonth = (Annotated[Optional[x], BeforeValidator(lambda v: v or None)] for x in (Day, Month))
 PHONE_RE = re.compile(r"^(?:\+?91)?0?([6-9]\d{9})$")
+
+
+def one_of(*choices):
+    """The pattern of a field that takes one of these words. Refusals name them, and AI agents see them."""
+    return f"^({'|'.join(choices)})$"
 
 
 def pick(data: dict, allowed):
@@ -55,6 +74,33 @@ def search(f, q, *fields):
 def same_text(value):
     """Matches a name whatever its capitals or outer spaces."""
     return {"$regex": f"^{re.escape((value or '').strip())}$", "$options": "i"}
+
+
+def csv_rows(data: bytes, columns, most=3_000_000):
+    """The lines of a list saved as CSV by Excel, Google Sheets or a phone: [(line, {column: text})]. `columns`: the ones it
+    must have, for the message when they are missing."""
+    if len(data) > most:
+        raise HTTPException(422, f"This file is too large. Send at most {most // 1_000_000} MB at a time")
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16", errors="ignore")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:  # Excel's older format
+            text = data.decode("cp1252", errors="ignore")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\n")
+    head = text.split("\n", 1)[0]
+    try:
+        rows = [{(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
+                for row in csv.DictReader(io.StringIO(text), delimiter=max(",;\t", key=head.count))]
+    except csv.Error:
+        rows = []
+    if not rows or not all(c in rows[0] for c in columns):
+        raise HTTPException(422, f"This list cannot be read. Save it as CSV; its first line names the columns, among them {' and '.join(columns)}")
+    return list(enumerate(rows, start=2))
+
+
+FOR_EXCEL = "\ufeff"  # first in every CSV file: tells Excel how it is written, so names in Tamil arrive as they are
 
 
 def csv_cell(v):

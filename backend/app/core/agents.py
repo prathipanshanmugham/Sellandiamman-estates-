@@ -29,7 +29,7 @@ _AGENT_RULES = (
     ("W", r"^/api/(settings|branches|locations|cms|posts)(/|$)", "settings"),
     ("W", r"^/api/(leads|customers)/(import|[^/]+/(anonymise|merge|logins|consent|kyc))(/|$)", "people"),
     ("W", r"^/api/(owners|investors)/[^/]+/portal-invite$", "people"),
-    ("W", r"^/api/leases/[^/]+(/(tenant-login|rent|deposit|terminate|handover|renew|months)(/|$)|$)", "money"),
+    ("W", r"^/api/leases/[^/]+(/(tenant-login|rent|rent-back|deposit|terminate|handover|renew|months)(/|$)|$)", "money"),
     ("W", r"^/api/(invoices|expenses|investments|distributions|payments|rent-payments|charge-payments)(/|$)", "money"),
     ("W", r"^/api/(charges|payment-notices|owner-statements|ledger)/", "money"),
     ("W", r"^/api/owners/[^/]+/statement/settle$", "money"),

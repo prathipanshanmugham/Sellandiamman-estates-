@@ -1,0 +1,7 @@
+# The web image is built from this folder (deploy/Dockerfile.web) and needs the website's own files only.
+.git
+backups
+**/node_modules
+**/build
+**/.env
+**/.env.*

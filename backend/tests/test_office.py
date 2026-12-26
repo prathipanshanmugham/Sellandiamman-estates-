@@ -183,6 +183,10 @@ class TestAgreements:
         ok(a.patch(f"{API}/leases/{ls['id']}", json={"tenant_name": "TEST_Renamed"}))
         assert a.get(f"{API}/agreements/{g['id']}/pdf").content == before, "a final agreement never changes"
 
+    def test_a_title_in_tamil(self):
+        g = ok(admin().post(f"{API}/agreements", json={"template": "rental_residential", "title": "வாடகை ஒப்பந்தம் – TEST", "data": {"tenant_name": "குமார்"}}))
+        assert is_pdf(admin().get(f"{API}/agreements/{g['id']}/pdf")) and admin().get(f"{API}/agreements/{g['id']}/docx").content[:2] == b"PK"
+
     def test_templates_and_rights(self):
         pm = login("property.manager")
         assert any(x["key"] == "rental_residential" for x in ok(pm.get(f"{API}/agreements/templates")))
@@ -235,6 +239,16 @@ class TestSettings:
         d = ok(a.get(f"{API}/audit", params={"entity": "settings", "limit": 5}))
         assert d["items"] and all(x["entity"] == "settings" for x in d["items"]) and ok(a.get(f"{API}/audit/areas"))
         assert login("sales.agent").get(f"{API}/audit").status_code == 403
+
+    def test_refusals_say_what_is_wrong(self):
+        a = admin()
+        said = lambda r: (r.status_code, {x["loc"][-1]: x["msg"] for x in r.json()["detail"]})  # noqa: E731
+        assert said(a.get(f"{API}/audit", params={"frm": "last week"})) == (422, {"frm": "must be a day that exists, written like 2026-12-31"})
+        assert ok(a.get(f"{API}/audit", params={"frm": "", "limit": 1}))["items"], "an empty day is no day"
+        code, why = said(a.post(f"{API}/expenses", json={"category": "Fuel", "amount": -5, "date": "2027-02-29", "method": "gold"}))
+        assert code == 422 and why["date"].startswith("must be a day that exists") and why["amount"] == "must be more than 0" and "gold" not in str(why)
+        lead = ok(a.post(f"{API}/leads", json={"name": "TEST_Words", "phone": phone(), "source": "phone"}))
+        assert "negotiation, won, lost" in said(a.patch(f"{API}/leads/{lead['id']}", json={"stage": "sold"}))[1]["stage"]
 
     def test_campaigns(self):
         mk = login("marketing")

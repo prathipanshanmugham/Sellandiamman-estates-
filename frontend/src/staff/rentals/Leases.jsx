@@ -44,12 +44,12 @@ export default function Leases() {
   return (
     <div>
       <PageHeader title="Leases">{can("leases", "w") && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-lease-btn">Make a lease</button>}</PageHeader>
-      <Chips value={f.status} onChange={(status) => set({ status })} testid="lease-status" items={[["active", "Running", n.active], ["ending", "Ending within 60 days", n.ending], ["expired", "Past the end", n.expired], ["arrears", "Late with rent", n.arrears], ["ended", "Ended", n.ended], ["deposit", "Deposit to give back", n.deposit], ["", "All"]]} />
+      <Chips value={f.status} onChange={(status) => set({ status })} testid="lease-status" items={[["active", "Running", n.active], ["ending", "Ending within 60 days", n.ending], ["expired", "Past the end", n.expired], ["arrears", "Late with rent", n.arrears], ["ended", "Ended", n.ended], ["deposit", "Money to give back", n.deposit], ["", "All"]]} />
       <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Tenant, mobile, home or number" className="sm:!w-80" /><Pick name="Order" value={f.sort} onChange={(sort) => set({ sort })} options={options([["", "Ends first"], ["tenant", "Tenant"], ["arrears", "Oldest late rent"], ["new", "Newest first"]])} /></Filters>
       <DataTable list={list} testid="leases-table" to={(l) => `/erp/leases/${l.id}`} empty="No leases here." columns={[
         { key: "code", label: "Number", m: "top" }, { key: "tenant_name", label: "Tenant", m: "title", render: (l) => l.tenant_name }, { key: "property_title", label: "Home or shop", m: "wide", render: (l) => l.property_title }, { key: "rent", label: "Rent", right: true, render: (l) => inr(l.rent) },
         { key: "end_date", label: "Until", render: (l) => <span className={l.state === "expired" ? "font-medium text-amber-700" : ""}>{fmtDate(l.end_date)}</span> }, { key: "arrears", label: "Late", right: true, render: (l) => (l.arrears > 0 ? <span className="font-semibold text-red-700">{inr(l.arrears)}</span> : "-") },
-        f.status === "deposit" && { key: "deposit_held", label: "Deposit we hold", right: true, render: (l) => inr(l.deposit_held) }, { key: "status", label: "Status", m: "badge", render: (l) => <LeaseBadge l={l} /> }].filter(Boolean)} />
+        f.status === "deposit" && { key: "deposit_held", label: "To give back", right: true, render: (l) => inr(l.deposit_held + l.to_refund) }, { key: "status", label: "Status", m: "badge", render: (l) => <LeaseBadge l={l} /> }].filter(Boolean)} />
       <NewLease open={!!f.new} onClose={() => set({ new: "", property: "", deal: "", page: f.page })} />
     </div>
   );

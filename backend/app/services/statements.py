@@ -17,6 +17,7 @@ from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import only_once
 from app.core.settings import get_settings
+from app.core.updates import careful
 from app.documents.pdf import inr, make_pdf
 from app.domain.money import r2
 from app.domain.rent import calc_owner_statement, fee_on, period_text
@@ -31,13 +32,13 @@ PART = {"rent": "rent", "bill": "chg", "stay": "stay", "repair": "exp", "expense
 
 def _line(kind, rec, day, text, amount, prop, fee=0.0, **extra):
     return {"id": f"{kind}:{rec['id']}", "kind": kind, "ref_id": rec["id"], "date": day, "text": text, "amount": r2(amount), "fee": r2(fee),
-            "property_id": rec.get("property_id"), "property": (prop or {}).get("title"), "branch_id": (prop or {}).get("branch_id"), **extra}
+            "property_id": rec.get("property_id"), "property": (prop or {}).get("title"), "branch_id": (prop or {}).get("branch_id") or rec.get("branch_id"), **extra}
 
 
 async def waiting_by_owner(oids, upto):
     """Everything not yet in a statement, up to a day, for each owner: rent, bills collected, repairs, costs, returns."""
-    props = {p["id"]: p for p in await db.properties.find({"owner_id": {"$in": oids}}, {"_id": 0, "id": 1, "title": 1, "branch_id": 1,
-                                                                                       "owner_id": 1}).to_list(20000)}
+    fields = {"_id": 0, "id": 1, "title": 1, "branch_id": 1, "owner_id": 1}
+    props = {p["id"]: p for p in await db.properties.find({"owner_id": {"$in": oids}}, fields).to_list(20000)}
     mine, live = {"owner_id": {"$in": oids}}, {**WAITING, "reversed": {"$ne": True}, "date": {"$lte": upto}}
     back = {"reversed": True, "statement_id": {"$ne": None}, "reversal_statement_id": None, "reversed_on": {"$lte": upto}}
     owner_bills = {**mine, "payee": "owner", "mode": "collect"}
@@ -46,10 +47,13 @@ async def waiting_by_owner(oids, upto):
         db.rent_payments.find({**mine, **back}, {"_id": 0}).to_list(5000),
         db.charge_payments.find({**owner_bills, **live}, {"_id": 0}).to_list(20000),
         db.charge_payments.find({**owner_bills, **back}, {"_id": 0}).to_list(5000),
-        db.work_orders.find({"property_id": {"$in": list(props)}, "charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING,
+        db.work_orders.find({"$or": [mine, {"owner_id": None, "property_id": {"$in": list(props)}}], "charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING,
                              "actual_cost": {"$gt": 0}, "completed_on": {"$lte": upto}}, {"_id": 0, "history": 0}).to_list(10000),
         db.expenses.find({**mine, "paid_from": "owner_funds", **live}, {"_id": 0}).to_list(10000),
         db.bookings.find({**mine, "settled": True, **WAITING, "owner_payout": {"$ne": 0}, "settled_on": {"$lte": upto}}, {"_id": 0, "issues": 0}).to_list(10000))
+    # homes that have another owner by now
+    sold = {r.get("property_id") for rows in (rents, rent_back, bills, bill_back, work, costs, stays) for r in rows} - {None, *props}
+    props.update({p["id"]: p for p in await db.properties.find({"id": {"$in": list(sold)}}, fields).to_list(20000)} if sold else {})
     out = {oid: [] for oid in oids}
 
     def add(oid, line):
@@ -57,8 +61,10 @@ async def waiting_by_owner(oids, upto):
             out[oid].append(line)
     for p in rents + rent_back:
         gone, pct = bool(p.get("reversed")), p.get("mgmt_fee_pct") or 0
-        sign = -1 if gone else 1
-        text = f"Rent {period_text(p['period'])}" + (f" taken back: {p.get('reversed_reason') or 'reversed'}" if gone else "")
+        sign, why = -1 if gone else 1, p.get("reversed_reason") or "reversed"
+        what = "used for another month" if p["method"] == "moved" else "given back to the tenant"
+        text = f"Rent {period_text(p['period'])}" + (f" {what if p['amount'] < 0 else ''}" if not gone else f" taken back: {why}" if p["amount"] > 0 else
+                                                     f" not given back after all: {why}").rstrip()
         add(p["owner_id"], _line("rent", p, p["reversed_on"] if gone else p["date"], text, sign * p["amount"], props.get(p["property_id"]),
                                  sign * fee_on(p["amount"], pct), fee_pct=pct, period=p["period"], lease_code=p.get("lease_code"),
                                  lease_id=p.get("lease_id"), receipt_no=p.get("receipt_no"), **({"back": True} if gone else {})))
@@ -68,8 +74,8 @@ async def waiting_by_owner(oids, upto):
                                  -p["amount"] if gone else p["amount"], props.get(p["property_id"]), lease_code=p.get("lease_code"),
                                  receipt_no=p.get("receipt_no"), charge_id=p.get("charge_id"), **({"back": True} if gone else {})))
     for w in work:
-        prop = props[w["property_id"]]
-        add(prop["owner_id"], _line("repair", w, w["completed_on"], f"{w['code']} {w['title']}", w["actual_cost"], prop))
+        prop = props.get(w["property_id"]) or {}
+        add(w.get("owner_id") or prop.get("owner_id"), _line("repair", w, w["completed_on"], f"{w['code']} {w['title']}", w["actual_cost"], prop))
     for e in costs:
         add(e["owner_id"], _line("expense", e, e["date"], e.get("description") or e["category"],
                                  e["amount"] + (e.get("gst_amount") or 0), props.get(e.get("property_id"))))
@@ -229,16 +235,16 @@ async def owners_waiting(month, user=None):
     """Ids of the owners with money or costs waiting up to the end of a month, in the person's branches."""
     upto, mine = min(month_end(month), today_str()), branch_filter(user) if user else {}
     paid = {**WAITING, "reversed": {"$ne": True}, "date": {"$lte": upto}, **mine}
-    done, rent, bills, costs, stays, work = await asyncio.gather(
+    repaired = {"charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING, "actual_cost": {"$gt": 0}, "completed_on": {"$lte": upto}, **mine}
+    done, rent, bills, costs, stays, work, homes = await asyncio.gather(
         db.owner_statements.distinct("owner_id", {"month": {"$gte": month}}),
         db.rent_payments.distinct("owner_id", paid),
         db.charge_payments.distinct("owner_id", {**paid, "payee": "owner", "mode": "collect"}),
         db.expenses.distinct("owner_id", {**paid, "paid_from": "owner_funds"}),
         db.bookings.distinct("owner_id", {"settled": True, **WAITING, "owner_payout": {"$ne": 0}, "settled_on": {"$lte": upto}, **mine}),
-        db.work_orders.distinct("property_id", {"charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING, "actual_cost": {"$gt": 0},
-                                                "completed_on": {"$lte": upto}, **mine}))
-    repairs = await db.properties.distinct("owner_id", {"id": {"$in": work}}) if work else []
-    return list(({*rent, *bills, *costs, *stays, *repairs} - {None}) - set(done))
+        db.work_orders.distinct("owner_id", repaired), db.work_orders.distinct("property_id", {**repaired, "owner_id": None}))
+    repairs = await db.properties.distinct("owner_id", {"id": {"$in": homes}}) if homes else []
+    return list(({*rent, *bills, *costs, *stays, *work, *repairs} - {None}) - set(done))
 
 
 async def owners_to_settle(month, user=None):
@@ -290,26 +296,27 @@ async def tag_settled_before():
     month it was *for*, and repairs by the month they were finished; anything else is still waiting for the owner."""
     n = 0
     for st in await db.owner_statements.find({"lines": {"$exists": False}}, {"_id": 0}).to_list(100000):
-        oid, made, tag = st["owner_id"], st["created_at"], {"$set": {"statement_id": st["id"]}}
-        open_ = {"created_at": {"$lte": made}, **WAITING}
-        n += (await db.rent_payments.update_many({"owner_id": oid, "period": st["month"], **open_}, tag)).modified_count
-        n += (await db.charge_payments.update_many({"owner_id": oid, "payee": "owner", "mode": "collect", "month": st["month"], **open_}, tag)).modified_count
-        props = {p["id"]: p for p in await db.properties.find({"owner_id": oid}, {"_id": 0, "id": 1, "title": 1, "branch_id": 1}).to_list(5000)}
-        n += (await db.work_orders.update_many({
-            "property_id": {"$in": list(props)}, "charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING,
-            "completed_at": {"$gte": f"{st['month']}-01", "$lt": min(f"{add_month(st['month'])}-01", made)}}, tag)).modified_count
-        # keep the lines with the statement, the way it is done from now on
-        mine, lines = {"statement_id": st["id"]}, []
-        for p in await db.rent_payments.find(mine, {"_id": 0}).to_list(5000):
-            pct = p.get("mgmt_fee_pct") or 0
-            lines.append(_line("rent", p, p["date"], f"Rent {period_text(p['period'])}", p["amount"], props.get(p["property_id"]), fee_on(p["amount"], pct),
-                               fee_pct=pct, period=p["period"], lease_code=p.get("lease_code"), lease_id=p.get("lease_id"), receipt_no=p.get("receipt_no")))
-        for p in await db.charge_payments.find(mine, {"_id": 0}).to_list(5000):
-            lines.append(_line("bill", p, p["date"], p["label"], p["amount"], props.get(p["property_id"]), lease_code=p.get("lease_code"),
-                               receipt_no=p.get("receipt_no"), charge_id=p.get("charge_id")))
-        for w in await db.work_orders.find(mine, {"_id": 0, "history": 0}).to_list(5000):
-            lines.append(_line("repair", w, (w.get("completed_on") or w["completed_at"])[:10], f"{w['code']} {w['title']}", w.get("actual_cost") or 0,
-                               props.get(w["property_id"])))
-        await db.owner_statements.update_one({"id": st["id"]}, {"$set": {
-            "lines": sorted(lines, key=lambda x: x["date"]), "owner_paid": 0.0, "stay_income": 0.0, "brought_forward": 0.0, "carried_from": None, "carried_to": None}})
+        with careful("statement", st):
+            oid, made, tag = st["owner_id"], st["created_at"], {"$set": {"statement_id": st["id"]}}
+            open_ = {"created_at": {"$lte": made}, **WAITING}
+            n += (await db.rent_payments.update_many({"owner_id": oid, "period": st["month"], **open_}, tag)).modified_count
+            n += (await db.charge_payments.update_many({"owner_id": oid, "payee": "owner", "mode": "collect", "month": st["month"], **open_}, tag)).modified_count
+            props = {p["id"]: p for p in await db.properties.find({"owner_id": oid}, {"_id": 0, "id": 1, "title": 1, "branch_id": 1}).to_list(5000)}
+            n += (await db.work_orders.update_many({
+                "property_id": {"$in": list(props)}, "charge_to": "owner", "status": {"$in": DONE_WORK}, **WAITING,
+                "completed_at": {"$gte": f"{st['month']}-01", "$lt": min(f"{add_month(st['month'])}-01", made)}}, tag)).modified_count
+            # keep the lines with the statement, the way it is done from now on
+            mine, lines = {"statement_id": st["id"]}, []
+            for p in await db.rent_payments.find(mine, {"_id": 0}).to_list(5000):
+                pct = p.get("mgmt_fee_pct") or 0
+                lines.append(_line("rent", p, p["date"], f"Rent {period_text(p['period'])}", p["amount"], props.get(p["property_id"]), fee_on(p["amount"], pct),
+                                   fee_pct=pct, period=p["period"], lease_code=p.get("lease_code"), lease_id=p.get("lease_id"), receipt_no=p.get("receipt_no")))
+            for p in await db.charge_payments.find(mine, {"_id": 0}).to_list(5000):
+                lines.append(_line("bill", p, p["date"], p["label"], p["amount"], props.get(p["property_id"]), lease_code=p.get("lease_code"),
+                                   receipt_no=p.get("receipt_no"), charge_id=p.get("charge_id")))
+            for w in await db.work_orders.find(mine, {"_id": 0, "history": 0}).to_list(5000):
+                lines.append(_line("repair", w, (w.get("completed_on") or w["completed_at"])[:10], f"{w['code']} {w['title']}", w.get("actual_cost") or 0,
+                                   props.get(w["property_id"])))
+            await db.owner_statements.update_one({"id": st["id"]}, {"$set": {
+                "lines": sorted(lines, key=lambda x: x["date"]), "owner_paid": 0.0, "stay_income": 0.0, "brought_forward": 0.0, "carried_from": None, "carried_to": None}})
     return n

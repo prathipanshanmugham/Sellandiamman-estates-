@@ -14,13 +14,14 @@ from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.once import only_once
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, normalize_phone, same_text, search
+from app.core.text import DATE, MaybeDay, normalize_phone, same_text, search
 from app.domain.money import r2, rupees
 from app.domain.returns import fy_start, holding_values, xirr
 from app.services import investors as S
 from app.services.customers import link_customer
 from app.services.ledger import post_ledger
 from app.services.logins import UserIn, create_account, logins_for, may_manage_login
+from app.services.people import check_assignee, check_our_branch, there
 from app.services.places import head_office_id
 
 router = APIRouter()
@@ -84,6 +85,7 @@ async def _free(phone, besides=None):
 async def new_investor(body: InvestorIn, user=Depends(require("investors", "w"))):
     data = _tidy(body.model_dump(exclude={"kyc_status"}))
     await _free(data["phone"])
+    await check_assignee(body.rm_id)
     i = {"id": new_id(), "code": await next_code("investor", "SE-I-"), **data, "kyc_status": "pending", "branch_id": await head_office_id(),
          "created_by": user["id"], "created_at": now_iso(), "deleted": False}
     await db.investors.insert_one(dict(i))
@@ -116,6 +118,8 @@ async def edit_investor(iid: str, body: InvestorPatch, user=Depends(require("inv
         await _free(upd["phone"], iid)
     if upd.get("kyc_status") == "verified" and i.get("kyc_status") != "verified" and not can(user, "investors", "a"):
         raise HTTPException(403, "A director marks KYC as verified")
+    if upd.get("rm_id") != i.get("rm_id"):
+        await check_assignee(upd.get("rm_id"))
     await db.investors.update_one({"id": iid}, {"$set": {**upd, "updated_at": now_iso()}})
     if upd.get("name") and upd["name"] != i["name"]:
         await db.investments.update_many({"investor_id": iid}, {"$set": {"investor_name": upd["name"]}})
@@ -187,7 +191,8 @@ async def list_projects(user=Depends(require("investors", "r"))):
 
 @router.post("/inv-projects")
 async def new_project(body: ProjectIn, user=Depends(require("investors", "w"))):
-    p = {"id": new_id(), "code": await next_code("inv_project", "SE-PR-", 3), **body.model_dump(),
+    await check_our_branch(user, body.branch_id)
+    p = {"id": new_id(), "code": await next_code("inv_project", "SE-PR-", 3), **body.model_dump(), "property_ids": await there("properties", body.property_ids),
          "branch_id": body.branch_id or await head_office_id(), "valuations": [], "updates": [], "created_by": user["id"],
          "created_at": now_iso(), "deleted": False}
     await db.inv_projects.insert_one(dict(p))
@@ -213,6 +218,9 @@ async def edit_project(pid: str, body: ProjectPatch, user=Depends(require("inves
     for k in ("name", "kind", "city", "target_raise", "start_date", "horizon_months", "status", "branch_id"):
         if k in upd and not upd[k]:
             del upd[k]
+    await check_our_branch(user, upd.get("branch_id"))
+    if "property_ids" in upd:
+        upd["property_ids"] = await there("properties", upd["property_ids"])
     await db.inv_projects.update_one({"id": pid}, {"$set": upd})
     if upd.get("name") and upd["name"] != p["name"]:
         for coll in ("investments", "distributions"):
@@ -362,7 +370,7 @@ async def exit_investment(mid: str, body: ExitIn, user=Depends(require("investor
 
 
 @router.get("/investors/{iid}/statement.pdf")
-async def investor_statement(iid: str, frm: Optional[str] = None, to: Optional[str] = None,
+async def investor_statement(iid: str, frm: MaybeDay = None, to: MaybeDay = None,
                              user=Depends(require("investors", "r"))):
     to = to or today_str()
     frm = frm or fy_start(to)

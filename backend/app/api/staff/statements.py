@@ -10,7 +10,7 @@ from app.core.clock import today_str
 from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, given, search
+from app.core.text import DATE, MONTH, MaybeMonth, Month, given, search
 from app.domain.money import r2, rupees
 from app.domain.rent import period_text
 from app.services import statements as S
@@ -63,13 +63,13 @@ async def _tell_owner(st, title):
 
 
 @router.get("/owners/{oid}/statement")
-async def statement(oid: str, month: str, user=Depends(statement_reader)):
+async def statement(oid: str, month: Month, user=Depends(statement_reader)):
     await _owner(oid)
     return await S.statement_for(oid, month)
 
 
 @router.get("/owners/{oid}/statement.pdf")
-async def statement_pdf(oid: str, month: str, user=Depends(statement_reader)):
+async def statement_pdf(oid: str, month: Month, user=Depends(statement_reader)):
     await _owner(oid)
     return Response(await S.owner_statement_pdf(oid, month), media_type="application/pdf",
                     headers={"Content-Disposition": f"inline; filename=statement-{month}.pdf"})
@@ -83,7 +83,7 @@ async def settle_statement(oid: str, body: SettleIn, user=Depends(takes_money)):
 
 
 @router.get("/owner-statements")
-async def list_statements(status: Optional[str] = None, month: Optional[str] = None, q: Optional[str] = None,
+async def list_statements(status: Optional[str] = None, month: MaybeMonth = None, q: Optional[str] = None,
                           page: Page = Depends(paging), user=Depends(statement_reader)):
     """status: pending_manual_transfer, paid, carried_forward, nothing_due."""
     mine = S.seen_by(user)
@@ -97,7 +97,7 @@ async def list_statements(status: Optional[str] = None, month: Optional[str] = N
 
 
 @router.get("/owner-statements/waiting")
-async def waiting(month: str, user=Depends(statement_reader)):
+async def waiting(month: Month, user=Depends(statement_reader)):
     """Owners whose money or costs up to the end of this month are not in a statement yet."""
     rows = await S.owners_to_settle(month, user)
     return {"month": month, "owners": rows, "net_payable": r2(sum(max(0, r["net_payable"]) for r in rows)),

@@ -230,7 +230,7 @@ async def papers(people):
             for p in (path, *also):
                 files[p.split("?")[0]] = {"pages": pictures_of.setdefault(name, None) or pictures_of.update({name: pictures(r.content, name)}) or pictures_of[name]}
         elif r.status_code == 200:
-            files[path.split("?")[0]] = {"text": r.text[:200000]}
+            files[path.split("?")[0]] = {"text": r.text.lstrip("\ufeff")[:200000]}
         else:
             print("  not made:", path, r.status_code)
     pictures_of = {}

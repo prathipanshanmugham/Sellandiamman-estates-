@@ -14,6 +14,7 @@ from app.core.db import db
 from app.core.ids import new_id
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PORTAL_ROLES, ROLES
+from app.core.text import DATE
 
 router = APIRouter()
 
@@ -92,7 +93,7 @@ def _clean(body, partial=False):
         out["access"] = acc
     if "expires_on" in body:
         exp = body.get("expires_on") or None
-        if exp and not re.match(r"^\d{4}-\d{2}-\d{2}$", str(exp)):
+        if exp and not re.match(DATE, str(exp)):
             raise HTTPException(422, "Expiry date should look like 2026-12-31")
         out["expires_on"] = exp
     if "template" in body:

@@ -2,7 +2,7 @@
 import concurrent.futures as cf
 import uuid
 
-from helpers import API, admin, day, is_pdf, items, key, login, make_owner, make_property, month, ok, phone, publish, tag
+from helpers import API, admin, day, is_pdf, items, key, login, make_owner, make_property, month, ok, phone, photo, publish, tag
 
 S = {}
 
@@ -126,6 +126,22 @@ class TestCustomers:
         assert r.status_code == 200, r.text
         assert ok(a.get(f"{API}/leads/{one['id']}"))["customer_id"] == two["customer_id"]
         assert [c["id"] for c in items(a, "/customers", q=one["phone"])] == [two["customer_id"]], "one record is left, found by either number"
+
+    def test_lists_from_excel_in_every_form(self):
+        a, one, two = admin(), phone(), phone()
+        send = lambda data: a.post(f"{API}/customers/import", files={"file": ("list.csv", data, "text/csv")})  # noqa: E731
+        semicolons = f"Name;Phone;Town;Company;Notes;Second number\r\nகுமார் TEST;{one};Erode;Kumar & Co;Calls at night;{phone()}\r\n;;;;;\r\n"
+        assert ok(send(semicolons.encode("utf-8-sig")))["created"] == 1
+        assert ok(send(f"Name\tPhone\tType\tMarketing consent\rTEST_Mac\t{two}\tbuyer, investor\tyes\r".encode("utf-16")))["created"] == 1
+        got = ok(a.get(f"{API}/customers/{items(a, '/customers', q=one)[0]['id']}"))
+        assert (got["name"], got["city"], got["organization"], got["notes"]) == ("குமார் TEST", "Erode", "Kumar & Co", "Calls at night") and got["alt_phone"]
+        mac = items(a, "/customers", q=two)[0]
+        assert set(mac["types"]) == {"buyer", "investor"} and mac["consent"]["marketing"]
+        for wrong in (photo(), b"", b"just some text", b"a,b\n1,2\n"):
+            r = send(wrong)
+            assert r.status_code == 422 and "CSV" in r.json()["detail"], r.text
+        out = a.get(f"{API}/customers/export.csv", params={"q": one}).content
+        assert out.startswith(b"\xef\xbb\xbf") and "குமார்" in out.decode(), "Excel shows Tamil names as they are"
 
 
 class TestDeals:

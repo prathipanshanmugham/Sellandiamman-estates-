@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.access import branch_filter, can, is_scoped, scope, staff_user
 from app.core.db import db
+from app.core.text import Day
 
 router = APIRouter()
 
 
 @router.get("/calendar")
-async def calendar(frm: str, to: str, user=Depends(staff_user)):
+async def calendar(frm: Day, to: Day, user=Depends(staff_user)):
     """Site visits, stays, lease ends, rent due dates, task deadlines and listing-authorisation expiries in a range."""
     try:
         days = (date.fromisoformat(to) - date.fromisoformat(frm)).days

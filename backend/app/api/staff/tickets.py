@@ -11,8 +11,9 @@ from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PORTAL_ROLES
-from app.core.text import DATE, given, search
+from app.core.text import DATE, given, one_of, search
 from app.domain.tickets import ACTIVE, FLOW, SLA, SOON, STATUS_WORDS, STATUSES, TICKET_TYPES, cat_label
+from app.services.customers import customer_named
 from app.services.rent import lease_or_404
 from app.services.tickets import (
     cancel_job_of,
@@ -55,7 +56,7 @@ class MessageIn(BaseModel):
 
 
 class TicketPatch(BaseModel):
-    status: Optional[str] = None
+    status: Optional[str] = Field(None, pattern=one_of(*STATUS_WORDS))
     assigned_to: Optional[str] = None
     priority: Optional[str] = Field(None, pattern=PRIORITY)
     category: Optional[str] = None
@@ -133,6 +134,7 @@ async def staff_create(body: StaffTicketIn, user=Depends(require("maintenance", 
         check_branch(user, p.get("branch_id"))
     else:
         data["branch_id"] = home_branch(user)
+    data["customer_id"] = await customer_named(data.get("customer_id"))
     t = await create_ticket(data, user, "staff", body.channel, body.for_role)
     await tell_customer(t, f"We logged your request {t['code']}", t["title"])
     if t.get("assigned_to") and t["assigned_to"] != user["id"]:

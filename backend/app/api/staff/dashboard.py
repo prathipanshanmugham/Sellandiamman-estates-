@@ -1,7 +1,6 @@
 """The staff home page: what needs doing now, and how the period went."""
 import asyncio
 from datetime import timedelta
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -9,6 +8,7 @@ from app.core.access import branch_filter, can, is_scoped, require, scope, staff
 from app.core.cache import Cache
 from app.core.clock import add_month, ist_now_str, moments_between, today_ist, today_str
 from app.core.db import db
+from app.core.text import MaybeDay
 from app.domain.leads import OPEN_STAGES
 from app.domain.money import r2
 from app.services import figures as F
@@ -132,7 +132,7 @@ async def _customers(user):
 
 
 @router.get("/dashboard")
-async def dashboard(frm: Optional[str] = None, to: Optional[str] = None, user=Depends(require("dashboard", "r"))):
+async def dashboard(frm: MaybeDay = None, to: MaybeDay = None, user=Depends(require("dashboard", "r"))):
     """Figures for a period: this month unless other dates are given."""
     to = to or today_str()
     frm = frm or f"{to[:7]}-01"

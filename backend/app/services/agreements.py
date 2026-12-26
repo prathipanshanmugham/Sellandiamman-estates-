@@ -113,7 +113,8 @@ async def agreement_file(a, kind):
 
 
 def file_name(a, ext):
-    return re.sub(r"[^\w.-]+", "-", f"{a['code']}-{a['title']}")[:90].strip("-") + f".{ext}"
+    """The name of the download. Only plain letters: a title in Tamil cannot travel in the header, then the number stands alone."""
+    return re.sub(r"[^A-Za-z0-9_.]+", "-", f"{a['code']}-{a['title']}")[:90].strip("-") + f".{ext}"
 
 
 async def places_for(a):

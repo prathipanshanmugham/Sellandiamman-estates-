@@ -65,11 +65,12 @@ def _status(inv):
 
 
 async def _move(iid, check, paid=0.0, credited=0.0):
-    """Changes paid / credited together, only on the figures that were read."""
+    """Changes paid / credited together, only on the figures that were read. Paid goes below zero when a payment bounces
+    after part of it was given back: then that part is owed to us as well."""
     for _ in range(5):
         inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
         check(inv)
-        new = {**inv, "paid": max(0.0, r2(inv["paid"] + paid)), "credited": max(0.0, r2(inv["credited"] + credited))}
+        new = {**inv, "paid": r2(inv["paid"] + paid), "credited": max(0.0, r2(inv["credited"] + credited))}
         new["status"] = _status(new)
         r = await db.invoices.update_one({"id": iid, "paid": inv["paid"], "credited": inv["credited"], "status": inv["status"]},
                                          {"$set": {k: new[k] for k in ("paid", "credited", "status")}})

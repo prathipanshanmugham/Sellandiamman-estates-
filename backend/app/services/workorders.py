@@ -109,7 +109,9 @@ async def _complete(wo, data, cost, done_on, note, user):
     cost, day = r2(cost), done_on or today_str()
     if day > today_str():
         raise HTTPException(422, "The day the work was finished cannot be in the future")
-    upd = {**data, "status": "completed", "actual_cost": cost, "completed_on": day, "completed_at": now_iso(), "updated_at": now_iso()}
+    prop = await db.properties.find_one({"id": wo["property_id"]}, {"_id": 0, "owner_id": 1}) or {}
+    upd = {**data, "status": "completed", "actual_cost": cost, "completed_on": day, "completed_at": now_iso(), "updated_at": now_iso(),
+           "owner_id": prop.get("owner_id")}  # who owned the home when it was repaired pays for it
     lease = await _tenant_lease(wo["property_id"]) if wo["charge_to"] == "tenant" and cost > 0 else None
     r = await db.work_orders.update_one({"id": wo["id"], "status": {"$in": list(ACTIVE)}},
                                         {"$set": upd, "$push": {"history": event(user, note or f"Finished, cost {rupees(cost)}")}})
@@ -150,7 +152,8 @@ async def _reopen(wo, data, note, user):
         gone = await db.lease_charges.delete_one({"id": wo["charge_id"], "paid": {"$in": [0, None]}})
         if not gone.deleted_count:
             raise HTTPException(422, "The tenant has already paid part of the bill for this job")
-    upd = {**data, "status": "in_progress", "actual_cost": None, "completed_on": None, "completed_at": None, "charge_id": None, "updated_at": now_iso()}
+    upd = {**data, "status": "in_progress", "actual_cost": None, "completed_on": None, "completed_at": None, "charge_id": None, "owner_id": None,
+           "updated_at": now_iso()}
     r = await db.work_orders.update_one({"id": wo["id"], "status": {"$in": list(DONE)}},
                                         {"$set": upd, "$push": {"history": event(user, note or "Reopened")}})
     if not r.modified_count:

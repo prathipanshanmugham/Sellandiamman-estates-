@@ -5,7 +5,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.core.access import can, check_branch, get_scoped, home_branch, in_branch, is_scoped, reach, require, scope
+from app.core.access import can, get_scoped, home_branch, in_branch, is_scoped, reach, require, scope
 from app.core.audit import audit
 from app.core.clock import now_iso, today_ist, today_str
 from app.core.db import db
@@ -14,12 +14,12 @@ from app.core.files import IMAGE_TYPES, save_upload
 from app.core.ids import new_id, next_code
 from app.core.notify import notify_roles
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, given, same_text, search
-from app.domain.listings import CATEGORIES, RESTRICTED_FOR_MARKETING, can_transition, comparable, geo_fields, sqft
+from app.core.text import DATE, given, one_of, same_text, search
+from app.domain.listings import CATEGORIES, PROPERTY_FLOW, RESTRICTED_FOR_MARKETING, can_transition, comparable, geo_fields, sqft
 from app.services import catalogue
 from app.services import properties as P
 from app.services.media import forget, media_id
-from app.services.people import check_assignee
+from app.services.people import check_assignee, check_our_branch
 from app.services.places import branch_for_place, ensure_place, place_names
 
 router = APIRouter()
@@ -175,7 +175,7 @@ async def create_prop(body: PropertyIn, user=Depends(require("properties", "w"))
     await check_assignee(data.get("assigned_manager"), "leases", "rentals")
     data["city"], data["locality"] = await place_names(body.city, body.locality)
     if data.get("branch_id"):
-        check_branch(user, data["branch_id"])
+        await check_our_branch(user, data["branch_id"])
     else:
         # the branch that covers the town, unless that is outside the person's own branches
         place = await branch_for_place(data["city"], data["locality"])
@@ -234,7 +234,7 @@ async def update_prop(pid: str, body: PropertyPatch, user=Depends(require("prope
         if not upd["branch_id"]:
             del upd["branch_id"]  # every property has a branch, or its staff could not see it
         else:
-            check_branch(user, upd["branch_id"])
+            await check_our_branch(user, upd["branch_id"])
     if clear:
         upd.update({"geo": None, "public_lat": None, "public_lng": None})
     elif geo or ("location_public" in upd and upd["location_public"] != p.get("location_public")):
@@ -305,7 +305,7 @@ async def delete_photo(pid: str, did: str, user=Depends(require("properties", "r
 
 # ---------------- Steps ----------------
 class TransitionIn(BaseModel):
-    to: str
+    to: str = Field(pattern=one_of(*PROPERTY_FLOW))
     notes: Optional[str] = Field(None, max_length=1000)
     closed_as: Optional[Literal["sold", "rented", "leased"]] = None
 

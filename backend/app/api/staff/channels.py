@@ -12,7 +12,7 @@ from app.core.clock import ist_day, now_iso, today_ist, today_str
 from app.core.config import SITE_URL
 from app.core.db import db
 from app.core.ids import new_id
-from app.core.text import DATE, given
+from app.core.text import DATE, Day, given, one_of
 from app.domain.money import r2
 from app.domain.stays import BOOK_AHEAD_DAYS, LIVE, PLATFORMS, each_night, pricing_of
 from app.services.channels import platform_label, safe_url, sync_channel
@@ -87,7 +87,7 @@ async def units(user=Depends(require("shortstay", "r"))):
 # ---------------- Platforms ----------------
 class ChannelIn(BaseModel):
     property_id: str
-    platform: str
+    platform: str = Field(pattern=one_of(*PLATFORMS))
     listing_url: Optional[str] = Field(None, max_length=500)
     ical_import_url: Optional[str] = Field(None, max_length=1000)
     commission_pct: Optional[float] = Field(None, ge=0, le=60)
@@ -267,7 +267,7 @@ async def _homes(user, **fields):
 
 
 @router.get("/short-stay/calendar")
-async def calendar(frm: str, to: str, user=Depends(require("shortstay", "r"))):
+async def calendar(frm: Day, to: Day, user=Depends(require("shortstay", "r"))):
     _dates(frm, to)
     homes = await _homes(user, locality=1, city=1, branch_id=1)
     mine = {"property_id": {"$in": [u["id"] for u in homes]}}
@@ -282,7 +282,7 @@ MONEY = {"gross": "gross", "commission": "platform_fee", "net": "net_after_platf
 
 
 @router.get("/short-stay/performance")
-async def performance(frm: str, to: str, user=Depends(require("shortstay", "r"))):
+async def performance(frm: Day, to: Day, user=Depends(require("shortstay", "r"))):
     """By platform and by home. Nights and money count on the nights between the dates, so a stay that runs into the
     next month is shared between the two; bookings and cancellations count on the day of arrival."""
     first, last = _dates(frm, to, 1100)

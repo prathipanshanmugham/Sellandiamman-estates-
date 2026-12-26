@@ -66,8 +66,10 @@ export const nth = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 - 20) % 10] |
 export const initials = (name) => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91\u00a0${m[1]} ${m[2]}` : p || "-"; };
 
-export const PAY_METHODS = { upi: "UPI", bank_transfer: "Bank transfer", cheque: "Cheque", cash: "Cash", card: "Card", deposit: "From the deposit" };
+export const PAY_METHODS = { upi: "UPI", bank_transfer: "Bank transfer", cheque: "Cheque", cash: "Cash", card: "Card", deposit: "From the deposit", moved: "No money moved" };
 export const payMethod = (m) => PAY_METHODS[m] || label(m);
+/** What a rent receipt is for. Below zero it is money that went back, or was used for another month. */
+export const rentFor = (p) => `${fmtMonth(p.period)}${p.method === "moved" ? (p.amount < 0 ? ", used for another month" : ", from another month") : p.amount < 0 ? ", given back" : ""}`;
 export const payOptions = (...more) => options(["upi", "bank_transfer", "cheque", "cash", ...more].map((k) => [k, PAY_METHODS[k]]));
 
 // ---------- Prices of listings ----------

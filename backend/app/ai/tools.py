@@ -19,6 +19,7 @@ from app.core.db import db
 from app.core.roles import PERMS, PORTAL_ROLES, ROLES
 from app.core.security import client_ip
 from app.core.settings import get_settings
+from app.core.text import FOR_EXCEL, WRITTEN
 
 APP_NAME = "Sellandiamman Estates"
 
@@ -162,7 +163,7 @@ def _model_fields(route):
         if m and not choices:
             choices, pattern = m.group(1).split("|"), None
         d = {"key": name, "type": "/".join(dict.fromkeys(typ)) or "any", "required": required or None, "choices": choices,
-             "format": pattern, "default": p.get("default"), "about": p.get("description")}
+             "format": WRITTEN.get(pattern, pattern), "default": p.get("default"), "about": p.get("description")}
         if inner and inner.get("properties"):
             ireq = set(inner.get("required", []))
             d["fields"] = [one(k, v, k in ireq) for k, v in inner["properties"].items()]
@@ -471,7 +472,7 @@ async def t_run_report(ctx: Ctx, a):
         raise ToolError(f"Unknown or not available report '{name}'. Use list_reports.")
     mx = max(1, min(1000, int(a.get("max_rows") or 200)))
     r = await ctx.api("GET", f"/api/reports/{name}.csv", {"frm": a.get("from"), "to": a.get("to")}, raw=True, branch=a.get("branch"))
-    rows = list(csv.reader(io.StringIO(r.text)))
+    rows = list(csv.reader(io.StringIO(r.text.lstrip(FOR_EXCEL))))
     cols, data = (rows[0], rows[1:]) if rows else ([], [])
     return {"report": name, "columns": cols, "rows": data[:mx], "total_rows": len(data), "truncated": len(data) > mx or None,
             "dates": {"from": a.get("from") or "all", "to": a.get("to") or "today"}}

@@ -1,6 +1,8 @@
 """Enquiries: making them, their history, and removing a person's data on request."""
 import re
 
+from fastapi import HTTPException
+
 from app.core.audit import audit
 from app.core.clock import now_iso
 from app.core.db import db
@@ -8,6 +10,7 @@ from app.core.ids import new_id, next_code
 from app.core.notify import notify, notify_roles
 from app.domain.leads import CLOSED, FROM_INTEREST
 from app.services.customers import LEAD_TYPE, link_customer
+from app.services.people import there
 from app.services.places import all_places, branch_for_place, head_office_id
 
 ASKED = ("source", "interest", "property_id", "budget_min", "budget_max", "preferred_locations", "requirements", "email", "preferred_contact",
@@ -67,6 +70,9 @@ async def _asked_again(lead, data, note, user):
 
 async def create_lead(data, user, note=None):
     """Returns (lead, already_open). Someone with an open enquiry gets a new entry in it instead of a second enquiry."""
+    if data.get("property_id") and not await there("properties", [data["property_id"]]):
+        raise HTTPException(422, "Property not found")
+    data["campaign_id"] = next(iter(await there("campaigns", [data.get("campaign_id")])), None)
     if not data.get("force"):
         dup = await db.leads.find_one({"phone": data["phone"], "stage": {"$nin": CLOSED}, "deleted": {"$ne": True}}, {"_id": 0}, sort=[("created_at", -1)])
         if dup:

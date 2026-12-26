@@ -12,6 +12,7 @@ from app.core.audit import audit
 from app.core.clock import today_ist
 from app.core.db import db
 from app.core.settings import get_settings
+from app.core.text import FOR_EXCEL, MaybeDay
 from app.documents.ceo_report import report_pdf_bytes, show_value
 from app.services.figures import ceo
 
@@ -33,18 +34,19 @@ def _range(frm, to):
 
 
 @router.get("/ceo/dashboard")
-async def dashboard(frm: Optional[str] = None, to: Optional[str] = None, branch: Optional[str] = None, city: Optional[str] = None,
+async def dashboard(frm: MaybeDay = None, to: MaybeDay = None, branch: Optional[str] = None, city: Optional[str] = None,
                     locality: Optional[str] = None, user=Depends(require("ceo", "r"))):
     frm, to = _range(frm, to)
     return await ceo(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
 
 
 @router.get("/ceo/report.csv")
-async def report_csv(frm: Optional[str] = None, to: Optional[str] = None, branch: Optional[str] = None, city: Optional[str] = None,
+async def report_csv(frm: MaybeDay = None, to: MaybeDay = None, branch: Optional[str] = None, city: Optional[str] = None,
                      locality: Optional[str] = None, user=Depends(require("ceo", "e"))):
     frm, to = _range(frm, to)
     d = await ceo(user, frm, to, branch or REQ_BRANCH.get(), city, locality)
-    buf = io.StringIO()
+    buf = io.StringIO(newline="")
+    buf.write(FOR_EXCEL)
     w = csv.writer(buf)
     w.writerow(["Section", "Item", "Value", "Score", "Status", "Target", "Detail"])
     w.writerow(["Overall", "Health score", d["score"], d["score"], d["status"], "", f"Grade {d['grade']}; previous period {d['prev_score']}"])
@@ -58,12 +60,12 @@ async def report_csv(frm: Optional[str] = None, to: Optional[str] = None, branch
     for r in d.get("league") or []:
         w.writerow(["Branch", r["branch"], r["revenue"], r["score"], r["grade"], "", f"leads {r['new_leads']}, deals {r['deals_won']}"])
     await audit(user, "export", "ceo", "report_csv", {"from": frm, "to": to})
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f"attachment; filename=ceo-report-{frm}-{to}.csv"})
 
 
 @router.get("/ceo/report.pdf")
-async def report_pdf(frm: Optional[str] = None, to: Optional[str] = None, branch: Optional[str] = None, city: Optional[str] = None,
+async def report_pdf(frm: MaybeDay = None, to: MaybeDay = None, branch: Optional[str] = None, city: Optional[str] = None,
                      locality: Optional[str] = None, user=Depends(require("ceo", "e"))):
     frm, to = _range(frm, to)
     br = branch or REQ_BRANCH.get()

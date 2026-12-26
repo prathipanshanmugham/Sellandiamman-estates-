@@ -17,7 +17,7 @@ from app.core.notify import email_configured
 from app.core.paging import Page, find_page, paging
 from app.core.roles import ROLES
 from app.core.settings import clear_settings_cache, get_settings
-from app.core.text import contains, given
+from app.core.text import MaybeDay, contains, given
 from app.domain.health import PILLARS
 from app.services import vault
 
@@ -173,7 +173,7 @@ async def _set_logo(url):
 # ---------------- Activity log ----------------
 @router.get("/audit")
 async def audit_logs(entity: Optional[str] = None, entity_id: Optional[str] = None, user_id: Optional[str] = None, action: Optional[str] = None,
-                     frm: Optional[str] = None, to: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("audit", "r"))):
+                     frm: MaybeDay = None, to: MaybeDay = None, page: Page = Depends(paging), user=Depends(require("audit", "r"))):
     f = given(entity=entity, entity_id=entity_id, user_id=user_id)
     if action:
         f["action"] = contains(action)

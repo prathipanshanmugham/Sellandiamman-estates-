@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -9,7 +10,8 @@ from fastapi import HTTPException
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.ai.answers import MAX_TEXT, ToolError, pack  # noqa: E402
 from app.core.clock import ist_day, moments_between  # noqa: E402
-from app.core.text import csv_cell, normalize_phone  # noqa: E402
+from app.core.text import DATE, DATE_OR_MOMENT, MOMENT, MONTH, csv_cell, normalize_phone  # noqa: E402
+from app.core.updates import LEFT, careful  # noqa: E402
 from app.domain import ical  # noqa: E402
 from app.domain.commission import calc_commission  # noqa: E402
 from app.domain.listings import can_transition, comparable, geo_fields  # noqa: E402
@@ -147,6 +149,22 @@ def test_phone_numbers():
     for bad in ("12345", "abcdefghij", "+91 12345"):
         with pytest.raises(HTTPException):
             normalize_phone(bad)
+
+
+def test_only_days_that_exist():
+    real = [(date(2026, 1, 1).toordinal() + n) for n in range(0, 365 * 4 + 1)]
+    assert all(re.match(DATE, date.fromordinal(n).isoformat()) for n in real) and re.match(DATE, "2000-02-29") and re.match(DATE, "2125-11-30")
+    assert not any(re.match(DATE, d) for d in ("2026-02-29", "2100-02-29", "2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "2026-1-5", "26-01-05", "2026-01-05 ", ""))
+    assert re.match(MONTH, "2026-12") and not re.match(MONTH, "2026-13")
+    assert re.match(MOMENT, "2026-12-31T23:59") and not re.match(MOMENT, "2026-12-31T24:00") and re.match(DATE_OR_MOMENT, "2026-12-31") and not re.match(DATE_OR_MOMENT, "2026-02-30T10:00")
+
+
+def test_one_odd_record_does_not_stop_the_update():
+    done = []
+    for x in ({"id": 1, "n": 2}, {"id": 2}, {"id": 3, "n": 4}):
+        with careful("test", x):
+            done.append(x["n"])
+    assert done == [2, 4] and LEFT.pop("test") == 1
 
 
 def test_formulas_in_exports_are_harmless():

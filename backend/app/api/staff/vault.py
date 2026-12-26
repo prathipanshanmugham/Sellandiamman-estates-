@@ -19,6 +19,7 @@ from app.core.roles import ROLES
 from app.core.security import rate_limit, verify_password
 from app.core.text import search
 from app.domain.vault import PRESET, PRESETS, STAFF_ROLE_KEYS, VAULT_CATEGORIES
+from app.services.people import there
 from app.services.vault import (
     HISTORY_KEEP,
     UNLOCK_MINUTES,
@@ -156,7 +157,7 @@ async def create_item(body: ItemIn, request: Request, user=Depends(require("vaul
           "url": (body.url or preset.get("url") or "").strip() or None, "username": (body.username or "").strip() or None,
           "fields_public": pub, "secret_labels": [x["label"] for x in sec], "secret": encrypt(iid, secret),
           "has_password": bool(body.password), "has_totp": bool(totp), "has_notes": bool(body.notes),
-          "property_ids": body.property_ids[:50], "share_roles": roles, "share_users": users,
+          "property_ids": await there("properties", body.property_ids[:50]), "share_roles": roles, "share_users": users,
           "rotate_days": body.rotate_days, "tags": sorted({t.strip().lower()[:24] for t in body.tags if t.strip()})[:10],
           "password_changed_at": now_iso() if body.password else None, "created_by": user["id"], "created_by_name": user["name"],
           "created_at": now_iso(), "updated_at": now_iso(), "deleted": False}
@@ -182,6 +183,8 @@ async def update_item(iid: str, body: ItemPatch, request: Request, user=Depends(
     if not can_edit(user, it):
         raise HTTPException(403, "Only the person who added this login or an administrator can change it")
     data = body.model_dump(exclude_unset=True)
+    if body.fields is not None:
+        data["fields"] = [f.model_dump() for f in body.fields]
     upd, changes = {"updated_at": now_iso()}, []
     for k in ("title", "url", "username"):
         if k in data:
@@ -194,7 +197,7 @@ async def update_item(iid: str, body: ItemPatch, request: Request, user=Depends(
     if "tags" in data:
         upd["tags"] = sorted({t.strip().lower()[:24] for t in data["tags"] or [] if t.strip()})[:10]
     if "property_ids" in data:
-        upd["property_ids"] = (data["property_ids"] or [])[:50]
+        upd["property_ids"] = await there("properties", (data["property_ids"] or [])[:50])
     if "share_roles" in data or "share_users" in data:
         roles, users = await valid_share(data.get("share_roles", it.get("share_roles", [])), data.get("share_users", it.get("share_users", [])))
         upd.update({"share_roles": roles, "share_users": users})

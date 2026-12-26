@@ -159,6 +159,8 @@ async def update_deal(did: str, body: DealPatch, user=Depends(require("deals", "
     d = _open(await _deal(did, user))
     clear = ("seller_name", "expected_close", "notes", "buyer_phone")
     upd = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in clear}
+    if body.checklist is not None:
+        upd["checklist"] = [c.model_dump() for c in body.checklist]
     if is_scoped(user, "deals"):
         upd.pop("assigned_to", None)
     elif upd.get("assigned_to") and upd["assigned_to"] != d.get("assigned_to"):

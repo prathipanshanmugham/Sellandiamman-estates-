@@ -11,13 +11,17 @@ from app.core.db import IN_MEMORY, db
 from app.core.ids import new_id
 from app.core.settings import clear_settings_cache
 from app.core.text import normalize_phone
+from app.core.updates import LEFT, careful
 from app.domain.listings import USUAL_UNIT, comparable, geo_fields
 from app.domain.rent import cut_schedule, months_of
 from app.services import catalogue
 from app.services.agreements import render_agreement
-from app.services.customers import backfill_customers
+from app.services.bills import undo_bill_payment
+from app.services.customers import BELONGS, backfill_customers
+from app.services.invoices import undo_payment
 from app.services.leads import branch_from_text
 from app.services.places import branch_for_place, head_office_id
+from app.services.rent import undo_rent
 from app.services.site import seed_site
 from app.services.statements import tag_settled_before
 from app.setup.core import BRANCHES, seed_locations
@@ -56,7 +60,11 @@ class Changes:
 async def once(key, fn):
     if await db.migrations.find_one({"id": key}):
         return
-    res = await fn()
+    before, res = LEFT.total(), None
+    with careful(key, {}):
+        res = await fn()
+    if LEFT.total() > before:
+        return logger.error("Migration %s is not finished. The app runs on; it is tried again at the next start", key)
     await db.migrations.insert_one({"id": key, "at": now_iso(), "result": str(res)[:300]})
     logger.info("Migration %s done: %s", key, res)
 
@@ -116,19 +124,24 @@ async def _days():
     vendors = {v["id"]: v["name"] async for v in db.vendors.find({}, {"_id": 0, "id": 1, "name": 1})}
     async with Changes("ledger_entries") as ledger, Changes("work_orders") as jobs, Changes("deals") as deals, Changes("leads") as leads, Changes("bookings") as stays:
         async for e in db.ledger_entries.find({"day": EMPTY}, {"_id": 0, "id": 1, "posted_at": 1}):
-            await ledger.set(e["id"], {"day": ist_day(e["posted_at"])})
+            with careful("ledger entry", e):
+                await ledger.set(e["id"], {"day": ist_day(e["posted_at"])})
         async for w in db.work_orders.find({"$or": [{"completed_at": {"$ne": None}, "completed_on": EMPTY}, {"vendor_id": {"$ne": None}, "vendor_name": EMPTY}]},
                                            {"_id": 0, "history": 0}):
-            await jobs.set(w["id"], {"completed_on": ist_day(w.get("completed_on") or w.get("completed_at")), "vendor_name": vendors.get(w.get("vendor_id"))})
+            with careful("repair", w):
+                await jobs.set(w["id"], {"completed_on": ist_day(w.get("completed_on") or w.get("completed_at")), "vendor_name": vendors.get(w.get("vendor_id"))})
         async for d in db.deals.find({"closed_at": {"$ne": None}, "closed_on": EMPTY}, {"_id": 0, "id": 1, "closed_at": 1}):
-            await deals.set(d["id"], {"closed_on": ist_day(d["closed_at"])})
+            with careful("deal", d):
+                await deals.set(d["id"], {"closed_on": ist_day(d["closed_at"])})
         async for ld in db.leads.find({"last_enquiry_at": EMPTY}, {"_id": 0, "id": 1, "stage": 1, "created_at": 1, "updated_at": 1, "closed_at": 1, "property_id": 1}):
-            done = ld["stage"] in ("won", "lost")
-            await leads.set(ld["id"], {"last_enquiry_at": ld["created_at"], "closed_at": ld.get("closed_at") or (ld.get("updated_at") or ld["created_at"] if done else None),
-                                       "property_ids": [ld["property_id"]] if ld.get("property_id") else []})
+            with careful("enquiry", ld):
+                done = ld["stage"] in ("won", "lost")
+                await leads.set(ld["id"], {"last_enquiry_at": ld["created_at"], "closed_at": ld.get("closed_at") or (ld.get("updated_at") or ld["created_at"] if done else None),
+                                           "property_ids": [ld["property_id"]] if ld.get("property_id") else []})
         async for b in db.bookings.find({"settled": True, "settled_on": EMPTY}, {"_id": 0, "id": 1, "settled_at": 1, "check_out": 1, "owner_payout": 1}):
-            await stays.set(b["id"], {"settled_on": ist_day(b.get("settled_at")) or b["check_out"], "statement_id": None,
-                                      "payout_status": "in_next_statement" if b.get("owner_payout") else "none"})
+            with careful("stay", b):
+                await stays.set(b["id"], {"settled_on": ist_day(b.get("settled_at")) or b["check_out"], "statement_id": None,
+                                          "payout_status": "in_next_statement" if b.get("owner_payout") else "none"})
     return sum(c.n for c in (ledger, jobs, deals, leads, stays))
 
 
@@ -137,17 +150,18 @@ async def _leases():
     the lease's name and branch."""
     n, by_id = 0, {}
     async for x in db.leases.find({}, {"_id": 0}):
-        upd = {}
-        if x["status"] == "ended" and not x.get("planned_end_date") and x.get("ended_at"):
-            end = min(max(ist_day(x["ended_at"]), x["start_date"]), x["end_date"])
-            if end < x["end_date"]:
-                upd = {"planned_end_date": x["end_date"], "end_date": end, "schedule": cut_schedule(x["schedule"], x["start_date"], x["end_date"], end)}
-        upd.update(months_of(upd.get("schedule") or x["schedule"]))
-        if not x.get("terms"):
-            upd["terms"] = []
-        await db.leases.update_one({"id": x["id"]}, {"$set": upd})
-        by_id[x["id"]] = {"lease_code": x["code"], "tenant_name": x["tenant_name"], "branch_id": x.get("branch_id")}
-        n += 1
+        with careful("lease", x):
+            upd = {}
+            if x["status"] == "ended" and not x.get("planned_end_date") and x.get("ended_at"):
+                end = min(max(ist_day(x["ended_at"]), x["start_date"]), x["end_date"])
+                if end < x["end_date"]:
+                    upd = {"planned_end_date": x["end_date"], "end_date": end, "schedule": cut_schedule(x["schedule"], x["start_date"], x["end_date"], end)}
+            upd.update(months_of(upd.get("schedule") or x["schedule"]))
+            if not x.get("terms"):
+                upd["terms"] = []
+            await db.leases.update_one({"id": x["id"]}, {"$set": upd})
+            by_id[x["id"]] = {"lease_code": x["code"], "tenant_name": x["tenant_name"], "branch_id": x.get("branch_id")}
+            n += 1
     for coll in ("rent_payments", "charge_payments", "payment_notices", "lease_charges"):
         async with Changes(coll) as rows:
             async for p in db[coll].find({"$or": [{"tenant_name": EMPTY}, {"branch_id": EMPTY}, {"lease_code": EMPTY}]},
@@ -164,25 +178,26 @@ async def _properties():
     and homes that are let come off the website."""
     n, let = 0, set(await db.leases.distinct("property_id", {"status": "active"}))
     async for p in db.properties.find({}, {"_id": 0}):
-        upd = {}
-        if p.get("transaction") == "short_stay":
-            rate = (p.get("stay_pricing") or {}).get("base_rate") or p.get("nightly_rate") or p.get("price")
-            if rate:
-                upd = {"nightly_rate": rate, "price": rate, "price_unit": "per_night"}
-                if p.get("stay_pricing"):
-                    upd["stay_pricing"] = {**p["stay_pricing"], "base_rate": rate}
-        elif p.get("source") == "owner_submission" and p.get("price_unit") == "per_month" and p.get("transaction") == "sale":
-            upd["price_unit"] = USUAL_UNIT["sale"]
-        upd.update(comparable({**p, **upd}))
-        if p.get("geo") and (p.get("location_public") or "approximate") == "approximate":
-            g = geo_fields(p["id"], p["geo"], "approximate")
-            upd.update({"public_lat": g["public_lat"], "public_lng": g["public_lng"], "location_public": "approximate"})
-        if p["id"] in let and p.get("transaction") in ("rent", "lease") and p["status"] in ("published", "under_offer", "ready_to_market"):
-            upd.update({"status": "closed", "closed_as": "leased" if p["transaction"] == "lease" else "rented", "occupancy": "occupied"})
-        await db.properties.update_one({"id": p["id"]}, {"$set": upd})
-        n += 1
+        with careful("property", p):
+            upd = {}
+            if p.get("transaction") == "short_stay":
+                rate = (p.get("stay_pricing") or {}).get("base_rate") or p.get("nightly_rate") or p.get("price")
+                if rate:
+                    upd = {"nightly_rate": rate, "price": rate, "price_unit": "per_night"}
+                    if p.get("stay_pricing"):
+                        upd["stay_pricing"] = {**p["stay_pricing"], "base_rate": rate}
+            elif p.get("source") == "owner_submission" and p.get("price_unit") == "per_month" and p.get("transaction") == "sale":
+                upd["price_unit"] = USUAL_UNIT["sale"]
+            upd.update(comparable({**p, **upd}))
+            if p.get("geo") and (p.get("location_public") or "approximate") == "approximate":
+                g = geo_fields(p["id"], p["geo"], "approximate")
+                upd.update({"public_lat": g["public_lat"], "public_lng": g["public_lng"], "location_public": "approximate"})
+            if p["id"] in let and p.get("transaction") in ("rent", "lease") and p["status"] in ("published", "under_offer", "ready_to_market"):
+                upd.update({"status": "closed", "closed_as": "leased" if p["transaction"] == "lease" else "rented", "occupancy": "occupied"})
+            await db.properties.update_one({"id": p["id"]}, {"$set": upd})
+            n += 1
     # a locality never shows the exact place of one of its properties
-    async for loc in db.locations.find({"kind": "locality", "lat": {"$ne": None}}, {"_id": 0, "id": 1, "lat": 1, "lng": 1}):
+    async for loc in db.locations.find({"kind": "locality", "lat": {"$ne": None}, "lng": {"$ne": None}}, {"_id": 0, "id": 1, "lat": 1, "lng": 1}):
         near = {"$gte": loc["lat"] - 0.0002, "$lte": loc["lat"] + 0.0002}, {"$gte": loc["lng"] - 0.0002, "$lte": loc["lng"] + 0.0002}
         if await db.properties.find_one({"geo.lat": near[0], "geo.lng": near[1]}, {"_id": 0, "id": 1}):
             await db.locations.update_one({"id": loc["id"]}, {"$set": {"lat": None, "lng": None}})
@@ -198,20 +213,23 @@ async def _people():
     of_lead = {x["id"]: x.get("customer_id") async for x in db.leads.find({}, {"_id": 0, "id": 1, "customer_id": 1})}
     async with Changes("deals") as deals:
         async for d in db.deals.find({"customer_id": EMPTY}, {"_id": 0, "id": 1, "lead_id": 1, "buyer_phone": 1}):
-            phone = _phone(d.get("buyer_phone"))
-            await deals.set(d["id"], {"buyer_phone": phone, "customer_id": of_lead.get(d.get("lead_id")) or by_phone.get(phone)})
+            with careful("deal", d):
+                phone = _phone(d.get("buyer_phone"))
+                await deals.set(d["id"], {"buyer_phone": phone, "customer_id": of_lead.get(d.get("lead_id")) or by_phone.get(phone)})
     roles = {u["id"]: u async for u in db.users.find({}, {"_id": 0, "id": 1, "role": 1, "branch_ids": 1})}
     async with Changes("tickets") as tickets:
         async for t in db.tickets.find({"for_role": EMPTY}, {"_id": 0, "id": 1, "raised_by": 1, "lease_id": 1, "customer_id": 1, "owner_id": 1}):
-            role = (roles.get((t.get("raised_by") or {}).get("user_id")) or {}).get("role")
-            if role not in ("owner", "investor", "tenant", "buyer"):
-                role = "tenant" if t.get("lease_id") else "buyer" if t.get("customer_id") else "owner" if t.get("owner_id") else None
-            await tickets.set(t["id"], {"for_role": role})
+            with careful("request", t):
+                role = (roles.get((t.get("raised_by") or {}).get("user_id")) or {}).get("role")
+                if role not in ("owner", "investor", "tenant", "buyer"):
+                    role = "tenant" if t.get("lease_id") else "buyer" if t.get("customer_id") else "owner" if t.get("owner_id") else None
+                await tickets.set(t["id"], {"for_role": role})
     stays = {b["id"]: b.get("branch_id") async for b in db.bookings.find({}, {"_id": 0, "id": 1, "branch_id": 1})}
     async with Changes("tasks") as tasks:
         async for t in db.tasks.find({"branch_id": {"$exists": False}}, {"_id": 0, "id": 1, "related_id": 1, "assigned_to": 1, "created_by": 1}):
-            person = roles.get(t.get("assigned_to")) or roles.get(t.get("created_by")) or {}
-            await tasks.set(t["id"], {"branch_id": stays.get(t.get("related_id")) or next(iter(person.get("branch_ids") or []), None)})
+            with careful("task", t):
+                person = roles.get(t.get("assigned_to")) or roles.get(t.get("created_by")) or {}
+                await tasks.set(t["id"], {"branch_id": stays.get(t.get("related_id")) or next(iter(person.get("branch_ids") or []), None)})
     for kind, coll in (("property", "properties"), ("lead", "leads"), ("deal", "deals"), ("lease", "leases"), ("customer", "customers"), ("booking", "bookings"),
                        ("work_order", "work_orders"), ("agreement", "agreements"), ("ticket", "tickets")):
         left = [d async for d in db.documents.find({"entity_type": kind, "branch_id": {"$exists": False}}, {"_id": 0, "id": 1, "entity_id": 1})]
@@ -227,14 +245,50 @@ async def _people():
     return n + deals.n + tickets.n + tasks.n
 
 
+async def _merged():
+    """Whatever still points at a customer that was merged into another one follows it: requests, deals, bills, logins."""
+    into, n = {c["id"]: c["merged_into"] async for c in db.customers.find({"merged_into": {"$ne": None}}, {"_id": 0, "id": 1, "merged_into": 1})}, 0
+    for old, kept in into.items():
+        seen = {old}
+        while kept in into and kept not in seen:
+            seen.add(kept)
+            kept = into[kept]
+        for coll in BELONGS:
+            n += (await db[coll].update_many({"customer_id": old}, {"$set": {"customer_id": kept}})).modified_count
+    return n
+
+
+async def _taken_back():
+    """Earlier versions took an entry in the ledger back, but left the rent, bill, invoice or expense behind it as paid.
+    It is taken back there too, with the reason and the day it had."""
+    n, names = 0, {u["id"]: u["name"] async for u in db.users.find({}, {"_id": 0, "id": 1, "name": 1})}
+    async for e in db.ledger_entries.find({"reversed": True, "ref_type": {"$in": ["rent", "charge", "invoice", "expense"]}}, {"_id": 0}):
+        with careful("reversal", e):
+            back = await db.ledger_entries.find_one({"reversal_of": e["id"]}, {"_id": 0}) or {}
+            reason, day = (back.get("description") or "").partition(": ")[2] or "Taken back in the ledger", back.get("day") or ist_day(back.get("posted_at") or now_iso())
+            who, left = {"id": back.get("posted_by") or "system", "name": names.get(back.get("posted_by")) or "System", "role": "system"}, {"reversed": {"$ne": True}}
+            coll, undo = {"rent": ("rent_payments", undo_rent), "charge": ("charge_payments", undo_bill_payment), "invoice": ("payments", undo_payment)}.get(
+                e["ref_type"], ("expenses", None))
+            f = {"invoice_id": e["ref_id"], "receipt_no": next((w for w in e["description"].split() if w.startswith("RCPT-")), "-")} if coll == "payments" else {"id": e["ref_id"]}
+            rec = await db[coll].find_one({**f, **left}, {"_id": 0})
+            if not rec:
+                continue
+            if undo:
+                await undo(rec, reason, who)
+            await db[coll].update_one({"id": rec["id"]}, {"$set": {"reversed": True, "reversed_on": day, "reversed_reason": reason, "reversed_by": who["name"]}})
+            n += 1
+    return n
+
+
 async def _agreements():
     """Agreements that are final keep their words from now on, and serve the PDF that was filed."""
     n = 0
     async for a in db.agreements.find({"status": {"$in": ["final", "signed"]}, "final_blocks": {"$exists": False}}, {"_id": 0}):
-        d = await db.documents.find_one({"entity_type": "agreement", "entity_id": a["id"], "doc_type": "agreement"}, {"_id": 0, "id": 1}, sort=[("created_at", -1)])
-        await db.agreements.update_one({"id": a["id"]}, {"$set": {"final_blocks": await render_agreement(a), "final_document_id": d and d["id"]}})
-        await db.documents.update_many({"notes": a["code"], "doc_type": {"$in": ["agreement", "signed_agreement"]}}, {"$set": {"agreement_id": a["id"]}})
-        n += 1
+        with careful("agreement", a):
+            d = await db.documents.find_one({"entity_type": "agreement", "entity_id": a["id"], "doc_type": "agreement"}, {"_id": 0, "id": 1}, sort=[("created_at", -1)])
+            await db.agreements.update_one({"id": a["id"]}, {"$set": {"final_blocks": await render_agreement(a), "final_document_id": d and d["id"]}})
+            await db.documents.update_many({"notes": a["code"], "doc_type": {"$in": ["agreement", "signed_agreement"]}}, {"$set": {"agreement_id": a["id"]}})
+            n += 1
     return n
 
 
@@ -262,8 +316,10 @@ async def migrate():
     await once("2026_12_days", _days)
     await once("2026_12_leases", _leases)
     await once("2026_12_properties", _properties)
+    await once("2026_12_merged", _merged)
     await once("2026_12_people", _people)
     await once("2026_12_statements", tag_settled_before)
+    await once("2026_12_taken_back", _taken_back)
     await once("2026_12_agreements", _agreements)
     await once("2026_12_logo", _logo)
     await seed_site()

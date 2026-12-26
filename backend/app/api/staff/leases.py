@@ -23,8 +23,9 @@ from app.services.bills import lease_extras
 from app.services.customers import link_customer
 from app.services.ledger import post_ledger
 from app.services.logins import tenant_user_ids
+from app.services.people import check_assignee
 from app.services.properties import follow_deal
-from app.services.rent import lease_or_404, lease_view, move_balance, record_rent
+from app.services.rent import give_back_rent, lease_or_404, lease_view, move_balance, record_rent
 
 router = APIRouter()
 # A property can be let unless it is sold, withdrawn or archived.
@@ -74,6 +75,13 @@ class RentIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=80)
 
 
+class RentBackIn(BaseModel):
+    method: str = Field("bank_transfer", pattern=r"^(cash|upi|bank_transfer|cheque)$")
+    reference: Optional[str] = Field(None, max_length=80)
+    date: str = Field(pattern=DATE)
+    idempotency_key: str = Field(min_length=8, max_length=80)
+
+
 class MonthIn(BaseModel):
     amount: float = Field(ge=0)
     reason: str = Field(min_length=3, max_length=300)
@@ -115,7 +123,7 @@ def _state(status, today):
     soon = (today_ist() + timedelta(days=60)).isoformat()
     return {"active": {"status": "active", "end_date": {"$gte": today}}, "ending": {"status": "active", "end_date": {"$gte": today, "$lte": soon}},
             "expired": {"status": "active", "end_date": {"$lt": today}}, "ended": {"status": "ended"}, "arrears": {"unpaid_from": {"$ne": None, "$lt": today}},
-            "deposit": {"status": "ended", "deposit_held": {"$gt": 0}}}[status]
+            "deposit": {"status": "ended", "$or": [{"deposit_held": {"$gt": 0}}, {"overpaid": {"$gt": 0}}]}}[status]
 
 
 STATES = ("active", "ending", "expired", "ended", "arrears", "deposit")
@@ -124,7 +132,7 @@ STATES = ("active", "ending", "expired", "ended", "arrears", "deposit")
 @router.get("/leases")
 async def list_leases(status: Optional[str] = None, q: Optional[str] = None, property_id: Optional[str] = None, owner_id: Optional[str] = None,
                       sort: str = "end", page: Page = Depends(paging), user=Depends(require("leases", "r"))):
-    """status: active, ending, expired, ended, arrears, or deposit (ended, deposit still held)."""
+    """status: active, ending, expired, ended, arrears, or deposit (ended, deposit or rent still to be given back)."""
     today, mine = today_str(), scope(user, "leases")
     f = {**mine, **given(property_id=property_id, owner_id=owner_id), **(_state(status, today) if status in STATES else {})}
     f = search(f, q, "code", "tenant_name", "tenant_phone", "property_title", "property_code")
@@ -161,6 +169,7 @@ async def create_lease(body: LeaseIn, user=Depends(require("leases", "w"))):
                                           "end_date": {"$gte": body.start_date}}, {"_id": 0, "code": 1})
         if clash:
             raise HTTPException(409, f"This property already has a lease in that time ({clash['code']})")
+        await check_assignee(body.manager_id, "leases", "rentals")
         data = {**body.model_dump(), "tenant_phone": phone}
         data["manager_id"] = user["id"] if user["role"] == "property_manager" else body.manager_id or prop.get("assigned_manager") or user["id"]
         lease = {"id": new_id(), "code": await next_code("lease", "SE-LS-"), **data, "owner_id": prop.get("owner_id"),
@@ -203,6 +212,8 @@ async def edit_lease(lid: str, body: LeasePatch, user=Depends(require("leases", 
         upd["tenant_phone"] = normalize_phone(upd["tenant_phone"])
     if "manager_id" in upd and user["role"] == "property_manager" and upd["manager_id"] != user["id"]:
         raise HTTPException(403, "Only a branch manager can hand a lease to someone else")
+    if "manager_id" in upd and upd["manager_id"] != lease.get("manager_id"):
+        await check_assignee(upd["manager_id"], "leases", "rentals")
     day = upd.get("due_day")
     if day and day != lease.get("due_day"):
         today = today_str()
@@ -228,6 +239,18 @@ async def receive_rent(lid: str, body: RentIn, user=Depends(takes_money)):
     await notify(await tenant_user_ids(lease), "Rent received", f"{rupees(body.amount)} · {', '.join(period_text(p['period']) for p in rows)}",
                  "/tenant/rent", dedupe=f"rent:{rows[0]['id']}")
     return {**rows[0], "receipts": rows}
+
+
+@router.post("/leases/{lid}/rent-back")
+async def give_back(lid: str, body: RentBackIn, user=Depends(takes_money)):
+    """Gives back rent paid for days after the lease ended; months that are still open are covered first."""
+    lease = await lease_or_404(lid, user)
+    out = await give_back_rent(lease, body.method, body.date, body.reference, body.idempotency_key, user)
+    if out["given_back"]:
+        from app.core.notify import notify
+        await notify(await tenant_user_ids(lease), "Rent given back", f"{rupees(out['given_back'])}, paid for days after you left", "/tenant/rent",
+                     dedupe=f"rentback:{out['receipts'][-1]['id']}")
+    return out
 
 
 @router.get("/rent-payments/{pid}/receipt.pdf")

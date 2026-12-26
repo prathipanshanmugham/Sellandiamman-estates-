@@ -104,7 +104,21 @@ def unpaid_from(schedule):
 
 def months_of(schedule):
     """What is saved on a lease whenever its months change."""
-    return {"schedule": schedule, "unpaid_from": unpaid_from(schedule)}
+    return {"schedule": schedule, "unpaid_from": unpaid_from(schedule), "overpaid": r2(sum(max(0.0, -balance_of(s)) for s in schedule))}
+
+
+def even_out(schedule):
+    """Rent paid too much, after a lease ended early: it first covers months that are still open, the rest goes back to
+    the tenant. Two lists of (month, amount): what moves between months, and what is given back (below zero)."""
+    extra, moves = {s["period"]: r2(-balance_of(s)) for s in schedule if balance_of(s) < 0}, []
+    for s in schedule:
+        need = balance_of(s)
+        for month, left in extra.items():
+            part = r2(min(need, left))
+            if part > 0:
+                moves += [(month, -part), (s["period"], part)]
+                extra[month], need = r2(left - part), r2(need - part)
+    return moves, [(month, -left) for month, left in extra.items() if left > 0]
 
 
 def allocate(schedule, amount, period=None):
@@ -131,11 +145,12 @@ def allocate(schedule, amount, period=None):
 
 
 def add_paid(schedule, parts, sign=1):
-    """The schedule after a payment (or, with sign -1, after taking one back)."""
+    """The schedule after a payment (or, with sign -1, after taking one back). A month goes below zero when its payment
+    is taken back after part of it was given back to the tenant: then that part is owed as well."""
     by = {}
     for period, amount in parts:
         by[period] = by.get(period, 0) + amount * sign
-    return [{**s, "paid": max(0.0, r2(s["paid"] + by[s["period"]]))} if s["period"] in by else s for s in schedule]
+    return [{**s, "paid": r2(s["paid"] + by[s["period"]])} if s["period"] in by else s for s in schedule]
 
 
 # ---------------- Bills ----------------
