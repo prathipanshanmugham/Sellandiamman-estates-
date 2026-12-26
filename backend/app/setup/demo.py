@@ -1,17 +1,20 @@
 """Sample data for trying the app out (SEED_DEMO=true)."""
 import os
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
 
 from app.api.portal.requests import RateIn, my_rate
-from app.api.staff.agreements import AgreementIn, create_agreement, finalise
+from app.api.staff.agreements import AgreementIn, FinaliseIn, create_agreement, finalise
 from app.api.staff.bills import ChargeIn, add_charge
-from app.api.staff.bookings import CancelBookingIn, booking_status, cancel_booking, create_booking, settle_booking
+from app.api.staff.bookings import CancelBookingIn, StatusIn, booking_status, cancel_booking, create_booking, settle_booking
 from app.api.staff.channels import BlockIn, ChannelIn, PricingIn, Season, add_block, add_channel, set_pricing
 from app.api.staff.deals import (
     CommissionIn,
     DealIn,
     OfferIn,
+    OfferStatus,
     add_offer,
     close_deal,
     create_deal,
@@ -32,12 +35,12 @@ from app.api.staff.investors import (
     new_investor,
     new_project,
 )
-from app.api.staff.leases import DepositIn, HandoverIn, LeaseIn, RentIn, create_lease, deposit, handover, record_rent
-from app.api.staff.maintenance import VendorIn, WorkOrderIn, create_wo, new_vendor, update_wo
-from app.api.staff.posts import PostIn, create_post, update_post
-from app.api.staff.statements import mark_paid, settle_statement
+from app.api.staff.leases import DepositIn, HandoverIn, LeaseIn, RentIn, create_lease, deposit, handover, receive_rent
+from app.api.staff.maintenance import VendorIn, WorkOrderIn, WorkOrderPatch, create_wo, new_vendor, update_wo
+from app.api.staff.posts import PostIn, PostPatch, create_post, update_post
+from app.api.staff.statements import PaidIn, SettleIn, mark_paid, settle_statement
 from app.api.staff.tickets import TicketPatch, WoIn, staff_update, to_work_order
-from app.core.clock import IST, now_iso, today_ist
+from app.core.clock import IST, ist_day, now_iso, today_ist
 from app.core.config import UPLOAD_DIR, logger
 from app.core.db import db
 from app.core.ids import new_id, next_code
@@ -45,10 +48,11 @@ from app.core.notify import notify
 from app.core.security import hash_password
 from app.core.settings import clear_settings_cache, get_settings
 from app.documents.pdf import make_pdf
+from app.domain.listings import comparable, geo_fields
 from app.domain.rent import period_text
 from app.domain.vault import PRESET
 from app.services.agreements import prefill
-from app.services.bills import apply_charge_payment
+from app.services.bills import pay_bill
 from app.services.channels import sync_channel
 from app.services.customers import backfill_customers
 from app.services.places import ensure_place
@@ -89,7 +93,13 @@ def demo_email(role):
 
 
 def _iso(d, hh=10, mm=0):
-    return datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST).isoformat()
+    """A stored moment: this time in India, kept in UTC."""
+    return datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST).astimezone(timezone.utc).isoformat()
+
+
+def _when(d, hh=10):
+    """The time of a visit or follow-up, in India."""
+    return f"{d.year:04d}-{d.month:02d}-{d.day:02d}T{hh:02d}:00"
 
 
 def _month_shift(d, n):
@@ -295,6 +305,11 @@ POSTS = [
 ]
 
 
+async def backdate(ref_id, moment, **only):
+    """Ledger lines of sample records carry the date the sample is about."""
+    await db.ledger_entries.update_many({"ref_id": ref_id, **only}, {"$set": {"posted_at": moment, "day": ist_day(moment)}})
+
+
 async def seed_demo():
     if os.environ.get("SEED_DEMO") != "true" or await db.properties.count_documents({}) > 0:
         return
@@ -349,9 +364,7 @@ async def seed_demo():
         br = CITY_BRANCH[city]
         p = {"id": new_id(), "code": await next_code("property", "SE-P-"), "title": title, "category": cat,
              "transaction": tx, "ownership_type": "third_party", "city": city, "locality": loc, "pincode": pin,
-             "public_lat": round(lat, 3) if lat else None, "public_lng": round(lng, 3) if lng else None,
-             "geo": {"lat": lat, "lng": lng, "accuracy_m": 500, "source": "map_pin", "at": _iso(created)} if lat else None,
-             "location_public": "approximate", "price": price, "price_unit": unit,
+             "price": price, "price_unit": unit,
              "price_on_request": False, "images": imgs, "amenities": extra.pop("amenities", []),
              "area_unit": extra.pop("area_unit", "sq.ft"), "availability": "Immediate", "occupancy": "vacant",
              "status": status, "service_type": extra.pop("service_type", "brokerage"),
@@ -368,9 +381,11 @@ async def seed_demo():
              "published_at": _iso(created + timedelta(days=3)) if pub else None,
              "created_at": _iso(created), "updated_at": _iso(created + timedelta(days=3)), "deleted": False,
              "created_by": BM[br]["id"], **extra}
+        p.update(comparable(p))
+        p.update(geo_fields(p["id"], {"lat": lat, "lng": lng, "accuracy_m": 500, "source": "map_pin", "captured_at": _iso(created)} if lat else None, "approximate"))
         props.append(p)
         await db.properties.insert_one(dict(p))
-        await ensure_place(city, loc, pin, lat, lng, br, "seed")
+        await ensure_place(city, loc, pin, br, "seed")
 
     # ---------- leads, activities and visits ----------
     leads = []
@@ -385,11 +400,12 @@ async def seed_demo():
                     "seller" if it == "sell" else "tenant" if it in ("rent", "lease") else "buyer"),
                 "budget_min": bmin, "budget_max": bmax, "preferred_locations": locs, "requirements": req,
                 "assigned_to": lag["id"] if st != "new" else None, "branch_id": lbr,
-                "next_follow_up": _iso(t + timedelta(days=fu), 11)[:16] if fu is not None else None,
+                "next_follow_up": _when(t + timedelta(days=fu), 11) if fu is not None else None,
                 "lost_reason": "budget_mismatch" if st == "lost" else None, "preferred_contact": "whatsapp",
                 "consent": {"marketing": i % 2 == 0, "recorded_at": _iso(created)}, "contacts": [], "deleted": False,
                 "created_at": _iso(created, 9 + i % 8), "updated_at": _iso(created + timedelta(days=1)),
-                "created_by": None if src == "website" else ag["id"]}
+                "last_enquiry_at": _iso(created, 9 + i % 8), "closed_at": _iso(min(created + timedelta(days=9), t), 16) if st in ("won", "lost") else None,
+                "property_id": None, "property_ids": [], "created_by": None if src == "website" else ag["id"]}
         leads.append(lead)
         await db.leads.insert_one(dict(lead))
         acts = [("created", "Website enquiry" if src == "website" else f"Lead added ({src.replace('_', ' ')})", 0)]
@@ -406,34 +422,36 @@ async def seed_demo():
 
     async def visit(lead, prop, when, status, feedback=None, source=None):
         v = {"id": new_id(), "lead_id": lead["id"], "lead_name": lead["name"], "property_id": prop["id"],
-             "property_title": prop["title"], "property_code": prop["code"], "scheduled_at": when, "status": status,
+             "lead_phone": lead["phone"], "property_title": prop["title"], "property_code": prop["code"], "scheduled_at": when, "status": status,
              "feedback": feedback, "agent_id": AGENT[prop["branch_id"]]["id"] if status != "requested" else prop.get("assigned_agent"),
-             "source": source, "created_at": _iso(t - timedelta(days=2)), "notes": None, "branch_id": prop["branch_id"]}
+             "source": source, "created_at": _iso(t - timedelta(days=2)), "updated_at": _iso(t - timedelta(days=2)), "notes": None, "branch_id": prop["branch_id"]}
         await db.site_visits.insert_one(dict(v))
-    await visit(L[3], props[7], _iso(t - timedelta(days=5), 11)[:16], "completed", "Liked the garden; wants a price revision.")
-    await visit(L[3], props[0], _iso(t + timedelta(days=1), 16)[:16], "scheduled")
-    await visit(L[2], props[3], _iso(t + timedelta(days=2), 11)[:16], "scheduled")
-    await visit(L[11], props[9], _iso(t + timedelta(days=3), 10)[:16], "requested", source="website")
-    await visit(L[0], props[0], _iso(t + timedelta(days=4), 17)[:16], "requested", source="website")
-    await visit(L[5], props[10], _iso(t - timedelta(days=3), 15)[:16], "completed", "Needs 2 more cabins; considering.")
-    await visit(L[14], props[18], _iso(t + timedelta(days=2), 11)[:16], "scheduled")
+    await visit(L[3], props[7], _when(t - timedelta(days=5), 11), "completed", "Liked the garden; wants a price revision.")
+    await visit(L[3], props[0], _when(t + timedelta(days=1), 16), "scheduled")
+    await visit(L[2], props[3], _when(t + timedelta(days=2), 11), "scheduled")
+    await visit(L[11], props[9], _when(t + timedelta(days=3), 10), "requested", source="website")
+    await visit(L[0], props[0], _when(t + timedelta(days=4), 17), "requested", source="website")
+    await visit(L[5], props[10], _when(t - timedelta(days=3), 15), "completed", "Needs 2 more cabins; considering.")
+    await visit(L[14], props[18], _when(t + timedelta(days=2), 11), "scheduled")
 
     # ---------- deals ----------
     async def make_deal(lead, prop, kind, offer, com, signed=True, close=False, splits=None, days_ago=0):
         a_, m_ = AGENT[prop["branch_id"]], BM[prop["branch_id"]]
+        await db.properties.update_one({"id": prop["id"], "status": "closed"}, {"$set": {"status": "published"}})  # it was on the market then
         d = await create_deal(DealIn(title=f"{lead['name']} – {prop['title']}", deal_type=kind,
                                                  property_id=prop["id"], lead_id=lead["id"], buyer_name=lead["name"],
                                                  buyer_phone=lead["phone"], seller_name=next(
                                                      o["name"] for o in owners if o["id"] == prop["owner_id"])), a_)
         if offer:
             o = await add_offer(d["id"], OfferIn(amount=offer, party=lead["name"]), a_)
-            await offer_status(d["id"], o["id"], {"status": "accepted"}, a_)
+            await offer_status(d["id"], o["id"], OfferStatus(status="accepted"), a_)
         if com:
             await set_commission(d["id"], CommissionIn(**com, agreement_signed=signed, splits=splits or []), m_)
         if close:
             await close_deal(d["id"], m_)
             when = _iso(t - timedelta(days=days_ago), 15)
-            await db.deals.update_one({"id": d["id"]}, {"$set": {"closed_at": when, "created_at": _iso(t - timedelta(days=days_ago + 20))}})
+            await db.deals.update_one({"id": d["id"]}, {"$set": {"closed_at": when, "closed_on": ist_day(when), "created_at": _iso(t - timedelta(days=days_ago + 20))}})
+            await db.leads.update_one({"id": lead["id"]}, {"$set": {"closed_at": when}})
         return d
     d1 = await make_deal(L[7], props[14], "sale", 7000000, {"type": "percent", "value": 2, "payer": "R. Shanmugam"},
                          close=True, splits=[{"party": "Erode Realty Partners", "kind": "co_broker", "percent": 20}], days_ago=62)
@@ -443,9 +461,8 @@ async def seed_demo():
                          close=True, days_ago=8)
     d6 = await make_deal(L[17], props[19], "rent", 28000, {"type": "months_rent", "value": 1, "payer": "Prakash Medicals"},
                          close=True, days_ago=30)
-    await db.properties.update_one({"id": props[19]["id"]}, {"$set": {"status": "closed", "closed_as": "rented", "occupancy": "occupied"}})
+    await db.properties.update_one({"id": props[19]["id"]}, {"$set": {"occupancy": "occupied"}})
     d4 = await make_deal(L[3], props[7], "sale", 11800000, {"type": "percent", "value": 1.5, "payer": "S. Ravichandran (Dubai)"})
-    await db.properties.update_one({"id": props[7]["id"]}, {"$set": {"status": "under_offer"}})
     d5 = await make_deal(L[6], props[4], "lease", None, None)
     await add_offer(d5["id"], OfferIn(amount=88000, party="Gokul Logistics", terms="3-year lease, 5% yearly escalation"), ag)
     # closed deals took the villa, the office and the showroom off the market
@@ -473,13 +490,12 @@ async def seed_demo():
                                                                    "due_date": (issued + timedelta(days=15)).isoformat(),
                                                                    "created_at": _iso(issued, 16)}})
     for pay, days in ((p1, 50), (p2, 30), (p6, 26)):
-        await db.ledger_entries.update_many({"ref_id": pay["invoice_id"], "account": {"$regex": "^revenue:"}},
-                                            {"$set": {"posted_at": _iso(t - timedelta(days=days), 12)}})
+        await backdate(pay["invoice_id"], _iso(t - timedelta(days=days), 12), account={"$regex": "^revenue:"})
     mk = await new_invoice(InvoiceIn(type="marketing", customer_name="Kongu Textiles LLP",
                                              lines=[LineIn(description="Professional photography & walkthrough video – industrial shed", qty=1, rate=12000)]), acc)
     await record_payment(mk["id"], PaymentIn(amount=12000, method="upi", date=(t - timedelta(days=20)).isoformat(),
                                                            reference="UPI-90012", idempotency_key=key()), acc)
-    await db.ledger_entries.update_many({"ref_id": mk["id"]}, {"$set": {"posted_at": _iso(t - timedelta(days=20), 12)}})
+    await backdate(mk["id"], _iso(t - timedelta(days=20), 12))
     await db.invoices.update_one({"id": mk["id"]}, {"$set": {"issue_date": (t - timedelta(days=24)).isoformat(),
                                                              "due_date": (t - timedelta(days=9)).isoformat()}})
 
@@ -487,7 +503,7 @@ async def seed_demo():
     async def make_lease(prop, tenant, phone, rent, deposit_amount, fee, months_ago, kind="residential", tkind="individual",
                          unpaid_last=1):
         start = _month_shift(t, -months_ago)
-        end = (_month_shift(start, 11) + timedelta(days=27))
+        end = _month_shift(start, 11) - timedelta(days=1)  # the usual 11-month agreement
         ls = await create_lease(LeaseIn(property_id=prop["id"], tenant_name=tenant, tenant_phone=phone,
                                                 tenant_kind=tkind, lease_type=kind, start_date=start.isoformat(),
                                                 end_date=end.isoformat(), rent=rent, due_day=5, deposit=deposit_amount,
@@ -496,22 +512,19 @@ async def seed_demo():
         await db.leases.update_one({"id": ls["id"]}, {"$set": {"created_at": _iso(start - timedelta(days=5))}})
         await deposit(ls["id"], DepositIn(amount=deposit_amount, direction="in", reason="Security deposit",
                                                   idempotency_key=key()), pm)
-        await db.ledger_entries.update_many({"ref_id": ls["id"], "ledger": "deposits"},
-                                            {"$set": {"posted_at": _iso(start - timedelta(days=3), 12)}})
+        await backdate(ls["id"], _iso(start - timedelta(days=3), 12), ledger="deposits")
         for s in ls["schedule"][: months_ago + 1 - unpaid_last]:
             due = datetime.fromisoformat(s["due_date"]).date()
             paid_on = min(due + timedelta(days=rnd.randint(-2, 4)), t)
-            rp = await record_rent(ls["id"], RentIn(period=s["period"], amount=s["amount"], method="upi",
-                                                            reference=f"UPI-{rnd.randint(10000, 99999)}",
-                                                            date=paid_on.isoformat(), idempotency_key=key()), pm)
+            got = await receive_rent(ls["id"], RentIn(period=s["period"], amount=s["amount"], method="upi", reference=f"UPI-{rnd.randint(10000, 99999)}",
+                                                      date=paid_on.isoformat(), idempotency_key=key()), pm)
+            rp = got["receipts"][0]
             await db.rent_payments.update_one({"id": rp["id"]}, {"$set": {"created_at": _iso(paid_on, 13)}})
-            await db.ledger_entries.update_many({"ref_id": rp["id"]}, {"$set": {"posted_at": _iso(paid_on, 13)}})
+            await backdate(rp["id"], _iso(paid_on, 13))
         return ls
     ls1 = await make_lease(props[1], "Ramesh & Anu Kannan", "+919000000050", 16000, 50000, 8, 4, unpaid_last=0)
     ls2 = await make_lease(props[5], "Sri Murugan Traders", "+919000000113", 65000, 300000, 6, 2, kind="commercial",
                            tkind="business", unpaid_last=1)
-    # the managed flat is let, so it comes off the public catalogue
-    await db.properties.update_one({"id": props[1]["id"]}, {"$set": {"status": "closed", "closed_as": "rented"}})
     await handover(ls1["id"], HandoverIn(kind="move_in", date=ls1["start_date"], meter_readings="EB 4521 · Water 118",
                                                  notes="Freshly painted. 2 ACs, wardrobes and kitchen fittings in working order."), pm)
     await handover(ls2["id"], HandoverIn(kind="move_in", date=ls2["start_date"], meter_readings="EB 10422",
@@ -549,11 +562,13 @@ async def seed_demo():
                                              priority="high", vendor_id=v1["id"], quote_amount=1800, charge_to="owner",
                                              reported_by="Tenant (Ramesh)"), pm)
     last_month = _month_shift(t, -1)
-    await update_wo(w1["id"], {"status": "in_progress"}, pm)
-    await update_wo(w1["id"], {"status": "completed", "actual_cost": 1650, "note": "Replaced waste coupling"}, pm)
-    await db.work_orders.update_one({"id": w1["id"]}, {"$set": {"completed_at": _iso(last_month.replace(day=18), 12),
+    done_on = last_month.replace(day=18)
+    await db.work_orders.update_one({"id": w1["id"]}, {"$set": {"created_at": _iso(last_month.replace(day=16), 10)}})
+    await update_wo(w1["id"], WorkOrderPatch(status="in_progress"), pm)
+    await update_wo(w1["id"], WorkOrderPatch(status="completed", actual_cost=1650, completed_on=done_on.isoformat(), note="Replaced waste coupling"), pm)
+    await db.work_orders.update_one({"id": w1["id"]}, {"$set": {"completed_at": _iso(done_on, 12),
                                                                 "created_at": _iso(last_month.replace(day=16), 10)}})
-    await db.ledger_entries.update_many({"ref_id": w1["id"]}, {"$set": {"posted_at": _iso(last_month.replace(day=18), 12)}})
+    await backdate(w1["id"], _iso(last_month.replace(day=18), 12))
     await create_wo(WorkOrderIn(property_id=props[5]["id"], title="Shutter motor making noise", category="electrical",
                                         priority="medium", vendor_id=v2["id"], quote_amount=4500, charge_to="owner",
                                         due_date=(t + timedelta(days=3)).isoformat()), pm)
@@ -567,17 +582,16 @@ async def seed_demo():
     for m_off, pay_ref in ((-2, "NEFT N2810234"), (-1, None)):
         month = _month_shift(t, m_off).strftime("%Y-%m")
         try:
-            st = await settle_statement(owners[1]["id"], {"month": month}, pm)
-        except Exception:
+            st = await settle_statement(owners[1]["id"], SettleIn(month=month), pm)
+        except HTTPException:
             continue
         settle_day = _month_shift(t, m_off + 1).replace(day=3)
         await db.owner_statements.update_one({"id": st["id"]}, {"$set": {"created_at": _iso(settle_day, 11)}})
-        await db.ledger_entries.update_many({"ref_id": st["id"]}, {"$set": {"posted_at": _iso(settle_day, 11)}})
+        await backdate(st["id"], _iso(settle_day, 11))
         if pay_ref:
-            await mark_paid(st["id"], {"reference": pay_ref}, acc)
+            await mark_paid(st["id"], PaidIn(reference=pay_ref, date=(settle_day + timedelta(days=1)).isoformat()), acc)
             await db.owner_statements.update_one({"id": st["id"]}, {"$set": {"paid_at": _iso(settle_day + timedelta(days=1), 15)}})
-            await db.ledger_entries.update_many({"ref_id": st["id"], "account": "owner_payout"},
-                                                {"$set": {"posted_at": _iso(settle_day + timedelta(days=1), 15)}})
+            await backdate(st["id"], _iso(settle_day + timedelta(days=1), 15), account="owner_payout")
 
     # ---------- short stays ----------
     async def stay(prop, guest, phone, ci_days, nights, platform="direct", pfee_pct=0, status="confirmed", settle=False,
@@ -592,12 +606,13 @@ async def seed_demo():
                                                    source_ref="HM-" + str(rnd.randint(1000, 9999)) if platform != "direct" else None), ss)
         await db.bookings.update_one({"id": b["id"]}, {"$set": {"created_at": _iso(ci - timedelta(days=10), 14)}})
         if status in ("checked_in", "completed"):
-            await booking_status(b["id"], {"status": "checked_in"}, ss)
+            await booking_status(b["id"], StatusIn(status="checked_in"), ss)
         if status == "completed":
-            await booking_status(b["id"], {"status": "completed"}, ss)
+            await booking_status(b["id"], StatusIn(status="completed"), ss)
             if settle:
                 await settle_booking(b["id"], ss)
-                await db.ledger_entries.update_many({"ref_id": b["id"]}, {"$set": {"posted_at": _iso(ci + timedelta(days=nights + 1), 12)}})
+                await db.bookings.update_one({"id": b["id"]}, {"$set": {"settled_on": (ci + timedelta(days=nights + 1)).isoformat()}})
+                await backdate(b["id"], _iso(ci + timedelta(days=nights + 1), 12))
         return b
     await stay(props[6], "Rahul Mehta", "+919000000301", -58, 3, "airbnb", 15, "completed", True, 4)
     await stay(props[6], "Sowmya & family", "+919000000302", -33, 4, "direct", 0, "completed", True, 5)
@@ -669,7 +684,7 @@ async def seed_demo():
                 day = min(mday.replace(day=7 if cat != "marketing" else 15), t)
                 e = await new_expense(ExpenseIn(date=day.isoformat(), category=cat, description=desc, amount=amt, branch_id=br,
                                                         vendor="Meta Platforms" if cat == "marketing" else None), acc)
-                await db.ledger_entries.update_many({"ref_id": e["id"]}, {"$set": {"posted_at": _iso(day, 18)}})
+                await backdate(e["id"], _iso(day, 18))
     # older brokerage income for a fuller 6-month trend
     for m, amt, who, br in ((5, 45000, "Ravi Textiles", "br-perundurai"), (4, 62000, "Sundar & Co", "br-erode"),
                             (3, 38000, "Velmurugan K", "br-sathyamangalam"), (2, 54000, "Sri Kumaran Spinning Mills", "br-perundurai"),
@@ -683,7 +698,7 @@ async def seed_demo():
                                                                 reference=f"UTR{rnd.randint(100000, 999999)}", idempotency_key=key()), acc)
         await db.invoices.update_one({"id": inv["id"]}, {"$set": {"issue_date": (day - timedelta(days=6)).isoformat(),
                                                                    "due_date": (day + timedelta(days=9)).isoformat()}})
-        await db.ledger_entries.update_many({"ref_id": inv["id"]}, {"$set": {"posted_at": _iso(day, 12)}})
+        await backdate(inv["id"], _iso(day, 12))
     # a refund request waiting for approval (raised by the accountant, who cannot approve their own)
     await credit_note(inv2["id"], CreditIn(amount=3000, reason="Discount agreed for early payment"),
                           {**acc, "role": "accountant"})
@@ -703,7 +718,7 @@ async def seed_demo():
         p = await create_post(PostIn(title=title, excerpt=excerpt, body=body, category=cat,
                                                      tags=[cat.replace("_", " ")]), users["marketing"])
         if ago:
-            await update_post(p["id"], {"status": "published"}, users["director"])
+            await update_post(p["id"], PostPatch(status="published"), users["director"])
             await db.posts.update_one({"id": p["id"]}, {"$set": {"published_at": _iso(t - timedelta(days=ago), 9),
                                                                  "created_at": _iso(t - timedelta(days=ago + 2), 9)}})
     covers = ["/images/estate.jpg", "/images/interior.jpg", "/images/apartment.jpg", "/images/shed.jpg", None]
@@ -719,7 +734,7 @@ async def seed_demo():
              "each year. The security deposit was topped up to match the new rent.\n\n## What it means for you\n\n"
              "Quarterly payouts continue as before. The new rent applies from next quarter's payout.\n\n"
              "Questions? Call your relationship manager or reply from your dashboard.", tags=["sipcot", "renewal"]), users["marketing"])
-    await update_post(p_inv["id"], {"status": "published"}, director)
+    await update_post(p_inv["id"], PostPatch(status="published"), director)
     await db.posts.update_one({"id": p_inv["id"]}, {"$set": {"published_at": _iso(t - timedelta(days=12), 10), "cover_image": "/images/shed.jpg"}})
     p_sch = await create_post(PostIn(
         title="Namakkal property guide: localities, prices and rentals", category="area_guide",
@@ -728,7 +743,7 @@ async def seed_demo():
              "## Before you buy\n\nCheck the patta, the encumbrance certificate and the approved plan, and walk the boundaries "
              "with the survey sketch.\n\n## Renting\n\nShops on main roads near the bus stand let quickly when priced right.",
         tags=["namakkal"], cover_image="/images/house.jpg"), users["marketing"])
-    await update_post(p_sch["id"], {"status": "scheduled", "publish_at": _iso(t + timedelta(days=3), 9)}, director)
+    await update_post(p_sch["id"], PostPatch(status="scheduled", publish_at=_iso(t + timedelta(days=3), 9)), director)
 
     await db.campaigns.insert_many([
         {"id": new_id(), "name": "Diwali 2026 – homes", "code": "diwali", "channel": "social", "budget": 15000,
@@ -773,7 +788,7 @@ async def seed_demo():
         d_ = (_month_shift(t, -months) + timedelta(days=days)).isoformat()
         m_ = await add_investment(InvestmentIn(investor_id=inv_["id"], project_id=prj["id"], amount=amt, date=d_,
                                                          method="bank_transfer", reference=ref), acc)
-        await db.ledger_entries.update_many({"ref_id": m_["id"]}, {"$set": {"posted_at": _iso(datetime.fromisoformat(d_).date(), 12)}})
+        await backdate(m_["id"], _iso(datetime.fromisoformat(d_).date(), 12))
         invs[(inv_["id"], prj["id"])] = m_
     for prj, months, value, method, note in ((P1, 9, 12600000, "valuer", "Annual valuation by an empanelled valuer"),
                                              (P1, 1, 13400000, "valuer", "Valuation after the lease renewal"),
@@ -786,7 +801,7 @@ async def seed_demo():
         res = await distribute(P1["id"], DistributeIn(date=d_.isoformat(), kind="rental_income", amount=255000, tds_pct=10,
                                                                 period=period, reference=f"NEFT-BATCH-{q:02d}"), acc)
         for r in res["rows"]:
-            await db.ledger_entries.update_many({"ref_id": r["id"]}, {"$set": {"posted_at": _iso(d_, 15)}})
+            await backdate(r["id"], _iso(d_, 15))
     for prj, days, title, body in ((P1, 40, "Rent received for the quarter", "All three months' rent was received on time. The payout "
                                                                                 "will be made on the 10th."),
                                    (P1, 12, "Tenant renewal signed", "The tenant renewed for three more years with a 5% yearly increase."),
@@ -823,7 +838,7 @@ async def seed_demo():
         a = await create_agreement(AgreementIn(template=tpl, entity_type=etype, entity_id=eid, data={**data, **(extra or {})},
                                              estamp_no=estamp, estamp_date=t.isoformat() if estamp else None), who)
         if final:
-            await finalise(a["id"], {"share": share}, who)
+            await finalise(a["id"], FinaliseIn(share=share), who)
         return a
     await agreement("rental_residential", "lease", ls1["id"], pm, {"lessor_address": "12, Gandhi Street, Erode 638011",
                                                                  "lessee_address": "Flat 3B, Perundurai Road, Erode 638011",
@@ -880,10 +895,9 @@ async def round5_demo(t, pw, users, owners, props, ls1, ls2, L, pm, v2, key):
         c = await add_charge(ls["id"], ChargeIn(kind=kind, period=period, due_date=due, **kw), pm)
         await db.lease_charges.update_one({"id": c["id"]}, {"$set": {"created_at": _iso(datetime.fromisoformat(due).date() - timedelta(days=10))}})
         if paid_on:
-            p, _ = await apply_charge_payment(await db.lease_charges.find_one({"id": c["id"]}, {"_id": 0}),
-                                                    {"amount": c["amount"], "date": paid_on, "method": "upi", "reference": f"UPI-{len(period)}{c['code'][-3:]}",
-                                                     "idempotency_key": key()}, pm)
-            await db.ledger_entries.update_many({"ref_id": p["id"]}, {"$set": {"posted_at": _iso(datetime.fromisoformat(paid_on).date(), 12)}})
+            p, _ = await pay_bill(await db.lease_charges.find_one({"id": c["id"]}, {"_id": 0}), c["amount"], "upi", paid_on, key(), pm,
+                                  f"UPI-{len(period)}{c['code'][-3:]}")
+            await backdate(p["id"], _iso(datetime.fromisoformat(paid_on).date(), 12))
         return c
     d = lambda n, day: _month_shift(t, n).replace(day=day).isoformat()  # noqa: E731
     paid = lambda n, day: min(_month_shift(t, n).replace(day=day), t).isoformat()  # noqa: E731
@@ -903,7 +917,8 @@ async def round5_demo(t, pw, users, owners, props, ls1, ls2, L, pm, v2, key):
     # the tenant says they paid the water bill; staff will check and confirm
     await db.payment_notices.insert_one({"id": new_id(), "lease_id": ls1["id"], "lease_code": ls1["code"], "property_title": ls1["property_title"],
                                          "tenant_name": ls1["tenant_name"], "user_id": tenant["id"], "kind": "charge", "period": None,
-                                         "charge_id": water["id"], "amount": 300, "date": t.isoformat(), "method": "upi", "reference": "UPI-61884",
+                                         "charge_id": water["id"], "branch_id": ls1.get("branch_id"), "amount": 300,
+                                         "parts": [{"kind": "charge", "charge_id": water["id"], "amount": 300, "label": water["label"]}], "date": t.isoformat(), "method": "upi", "reference": "UPI-61884",
                                          "note": "Paid with this month's water", "idempotency_key": key(), "label": water["label"],
                                          "status": "pending", "created_at": _iso(t, 9)})
     await db.lease_charges.update_one({"id": eb_now["id"]}, {"$set": {"notes": "Bi-monthly EB reading taken by the property manager"}})
