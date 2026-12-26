@@ -55,6 +55,7 @@ function Price({ v, change }) {
   return (
     <div className="space-y-3">
       {why && <p className="rounded-sm bg-amber-50 p-3 text-sm text-amber-900">{why}</p>}
+      {quote?.taken && <p className="rounded-sm bg-red-50 p-3 text-sm text-red-900" data-testid="nights-taken">{quote.taken}.</p>}
       {quote && !v.own && <QuoteLines quote={quote} ours={false} />}
       <label className="tap flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v.own} onChange={(e) => change({ own: e.target.checked })} />Another price was agreed</label>
       {v.own && <Fields values={v} set={(k, x) => change({ [k]: x })} fields={[{ name: "total", label: "The guest pays for the whole stay", type: "money", required: true, min: 1 }]} />}

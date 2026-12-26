@@ -79,7 +79,7 @@ export default function Repairs() {
   const { can } = useAuth();
   const { refresh } = useCounts();
   const [params] = useSearchParams();
-  const { f, set, list } = useListPage("/work-orders", { tab: "jobs", status: "active", q: "", open: "", new: "", property: "" }, { ui: ["tab", "open", "new", "property"], skip: params.get("tab") === "vendors" });
+  const { f, set, list } = useListPage("/work-orders", { tab: "jobs", status: "active", q: "", open: "", new: "", property: "" }, { ui: ["tab", "open", "new", "property"], skip: params.get("tab") === "vendors", every: { status: "" } });
   const w = can("maintenance", "w");
   const n = list.extra.counts || {};
   const jobs = f.tab !== "vendors";
@@ -88,9 +88,9 @@ export default function Repairs() {
   return (
     <div>
       <PageHeader title="Repairs & vendors">{w && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid={jobs ? "new-workorder-btn" : "new-vendor-btn"}>{jobs ? "Plan a repair" : "Add a vendor"}</button>}</PageHeader>
-      <Tabs value={f.tab} onChange={(tab) => set({ tab, status: "", q: "" })} items={[["jobs", "Repairs"], ["vendors", "Vendors"]]} />
+      <Tabs value={f.tab} onChange={(tab) => set({ tab, status: null, q: "" })} items={[["jobs", "Repairs"], ["vendors", "Vendors"]]} />
       {!jobs ? <Vendors w={w} adding={!!f.new} onAdded={() => set({ new: "" })} /> : <>
-        <Chips value={f.status} onChange={(status) => set({ status })} testid="wo-status" items={[["active", "Open", n.active], ["late", "Late", n.late], ["done", "Finished", n.done], ["cancelled", "Cancelled"]]} />
+        <Chips value={f.status} onChange={(status) => set({ status })} testid="wo-status" items={[["active", "Open", n.active], ["late", "Late", n.late], ["done", "Finished", n.done], ["cancelled", "Cancelled"], ["", "All"]]} />
         <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Repair, home, vendor or number" className="sm:!w-80" /></Filters>
         <DataTable list={list} testid="workorders-table" onRow={(j) => set({ open: j.id, page: f.page })} empty="No repairs here." columns={[
           { key: "code", label: "Number", m: "top" }, { key: "title", label: "Repair", m: "title", render: (j) => j.title }, { key: "property_title", label: "Home or shop", m: "wide", render: (j) => j.property_title }, { key: "vendor_name", label: "Vendor", render: (j) => j.vendor_name || <span className="text-amber-700">Not chosen</span> },

@@ -10,7 +10,7 @@ from app.core.clock import today_str
 from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, contains, given
+from app.core.text import DATE, MONTH, given, search
 from app.domain.money import r2, rupees
 from app.domain.rent import period_text
 from app.services import statements as S
@@ -89,7 +89,7 @@ async def list_statements(status: Optional[str] = None, month: Optional[str] = N
     mine = S.seen_by(user)
     f = {**mine, **given(payout_status=status, month=month)}
     if q:
-        f = {"$and": [f, {"$or": [{k: contains(q)} for k in ("owner_name", "code", "payout_reference")]}]}
+        f = search(f, q, "owner_name", "code", "payout_reference")
     out = await find_page("owner_statements", f, page, {"lines": 0, "by_branch": 0}, (("month", -1), ("created_at", -1)))
     due = await db.owner_statements.aggregate([{"$match": {**mine, "payout_status": "pending_manual_transfer"}},
                                                {"$group": {"_id": None, "t": {"$sum": "$net_payable"}, "n": {"$sum": 1}}}]).to_list(1)

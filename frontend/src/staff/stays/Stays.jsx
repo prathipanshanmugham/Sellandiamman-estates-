@@ -45,7 +45,7 @@ function Today({ stamp, onOpen, onChange, w }) {
 
 function Bookings({ onOpen, stamp }) {
   const platforms = useShared("/short-stay/platforms", []);
-  const { f, set, list } = useListPage("/bookings", { tab: "", booking: "", show: "", status: "upcoming", platform: "", property_id: "", q: "" }, { ui: ["tab", "booking", "show"], fixed: { at: stamp } });
+  const { f, set, list } = useListPage("/bookings", { tab: "", booking: "", show: "", status: "upcoming", platform: "", property_id: "", q: "" }, { ui: ["tab", "booking", "show"], fixed: { at: stamp }, every: { status: "all" } });
   const n = list.extra.counts || {};
   return (
     <div>

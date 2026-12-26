@@ -14,7 +14,7 @@ TEMPLATES = [
      "purpose": "Track money owed: rent arrears by lease and age, tenant bills due (EB, water, maintenance), payments tenants say they made that are "
                 "waiting for a check, owner statements and payouts. Prepare calling lists; don't record payments."},
     {"key": "care", "name": "Property care desk", "access": "write", "roles": ["property_manager"],
-     "purpose": "Look after tenants' and owners' service requests: log repairs and cleaning as requests, reply in the request thread, raise work orders "
+     "purpose": "Look after tenants' and owners' service requests: log repairs and cleaning as requests, answer in the conversation, plan repair jobs "
                 "for vendors and make sure every urgent request has someone on it. Leases ending in the next 60 days need a renewal call."},
     {"key": "stays", "name": "Short-stay desk", "access": "write", "roles": ["shortstay_ops"],
      "purpose": "Run the short-stay calendar: arrivals and departures this week, bookings missing guest details, clashes between platforms, "

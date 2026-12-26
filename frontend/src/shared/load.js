@@ -72,7 +72,8 @@ export function usePaged(path, filters, options) {
   return { ...g, rows: d.items || [], total: d.total || 0, page: d.page || 1, pages, extra: d, patchRow };
 }
 
-/** Filters kept in the address, so a link opens the list as it was and the back button works. */
+/** Filters kept in the address, so a link opens the list as it was and the back button works.
+ *  set({key: null}) goes back to where the list starts; "" means every one of them, also when the list starts narrower. */
 export function useFilters(defaults) {
   const [params, setParams] = useSearchParams();
   const text = params.toString();
@@ -84,18 +85,21 @@ export function useFilters(defaults) {
   const set = useCallback((change) => setParams((old) => {
     const next = new URLSearchParams(old);
     if (!("page" in change)) next.delete("page");
-    Object.entries(change).forEach(([k, v]) => { if (v == null || v === "" || v === false || v === defaults[k]) next.delete(k); else next.set(k, String(v)); });
+    Object.entries(change).forEach(([k, v]) => { if (v == null || v === false || v === (defaults[k] ?? "")) next.delete(k); else next.set(k, String(v)); });
     return next;
   }, { replace: true, preventScrollReset: true }), [setParams]); // eslint-disable-line react-hooks/exhaustive-deps
   return [values, set];
 }
 
-/** A list page: its filters live in the address. `ui` names address keys that are not sent to the server (an open window). */
-export function useListPage(path, defaults, { fixed, ui = [], skip } = {}) {
+/** A list page: its filters live in the address. `ui` names address keys that are not sent to the server (an open window).
+ *  `every`: the values that show all of them, where the list starts narrower. A search that finds nothing offers to look there. */
+export function useListPage(path, defaults, { fixed, ui = [], skip, every = {} } = {}) {
   const [f, set] = useFilters(defaults);
-  const asked = Object.fromEntries(["page", ...Object.keys(defaults)].filter((k) => !ui.includes(k)).map((k) => [k, f[k]]));
-  const list = usePaged(path, { ...asked, ...fixed }, { skip });
-  return { f, set, list: { ...list, setPage: (page) => set({ page }) } };
+  const sent = Object.keys(defaults).filter((k) => !ui.includes(k));
+  const list = usePaged(path, { ...Object.fromEntries(["page", ...sent].map((k) => [k, f[k]])), ...fixed }, { skip });
+  const wide = Object.fromEntries(sent.filter((k) => !["q", "sort"].includes(k) && (k in every || !defaults[k])).map((k) => [k, every[k] ?? ""]));
+  const widen = f.q && Object.entries(wide).some(([k, v]) => f[k] !== v) ? () => set(wide) : null;
+  return { f, set, list: { ...list, setPage: (page) => set({ page }), q: f.q, widen } };
 }
 /** The same inside a record or a window, where the page number is nobody else's business. */
 export function useSubList(path, params, options) {

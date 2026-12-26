@@ -186,6 +186,8 @@ class TestCalendars:
         assert book(home, a, 1).status_code == 409
         k = ok(admin().post(f"{API}/short-stay/blocks", json={"property_id": home["id"], "start": plus(a, 5), "end": plus(a, 7), "reason": "maintenance"}))
         assert book(home, plus(a, 6), 1).status_code == 409
+        taken = lambda d: ok(admin().post(f"{API}/short-stay/quote", json={"property_id": home["id"], "check_in": d, "check_out": plus(d, 1)}))["taken"]  # noqa: E731
+        assert "closed" in taken(plus(a, 6)) and taken(plus(a, 7)) is None, "the price tells at once that the home is not free"
         ok(admin().delete(f"{API}/short-stay/blocks/{k['id']}"))
         assert book(home, plus(a, 6), 1).status_code == 200
 

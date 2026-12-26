@@ -118,6 +118,7 @@ class TestRequests:
     def test_buyer_and_investor(self):
         b, i = login("buyer"), login("investor")
         ov = ok(b.get(f"{API}/buyer/overview"))
+        assert all("commission" not in c["item"].lower() for d in ov["deals"] for c in d["checklist"]), "what we earn is between us and the seller"
         assert ov["deals"] and ov["deals"][0]["steps"] and ov["shortlist"]
         prop = ov["shortlist"][0]["id"]
         assert ok(b.post(f"{API}/my/tickets", json={"category": "home_loan", "title": f"TEST_ Loan {tag()}", "property_id": prop}))["property_id"] == prop

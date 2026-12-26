@@ -11,7 +11,7 @@ from app.core.clock import days_between, now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains
+from app.core.text import DATE, search, tidy_phones
 from app.documents.invoices import invoice_pdf_bytes, receipt_pdf_bytes
 from app.domain.money import INV_TYPES, r2, rupees
 from app.domain.rent import LEDGERS
@@ -90,8 +90,7 @@ async def list_invoices(status: Optional[str] = None, type: Optional[str] = None
         f["type"] = type
     if frm or to:
         f["issue_date"] = days_between(frm, to)
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("number", "customer_name", "customer_phone")]
+    f = search(f, q, "number", "customer_name", "customer_phone")
     out = await find_page("invoices", f, page, {"lines": 0}, (("issue_date", -1), ("created_at", -1)))
     due = await db.invoices.aggregate([{"$match": {**scope(user, "finance"), "status": {"$in": list(OPEN)}}}, {"$group": {
         "_id": {"$lt": ["$due_date", today]}, "left": {"$sum": {"$subtract": ["$total", {"$add": ["$paid", "$credited"]}]}}}}]).to_list(2)
@@ -105,7 +104,7 @@ async def new_invoice(body: InvoiceIn, user=Depends(require("finance", "w"))):
         raise HTTPException(422, "Choose what the invoice is for")
     if body.branch_id:
         check_branch(user, body.branch_id)
-    return await create_invoice_doc(body.model_dump(), user)
+    return await create_invoice_doc(tidy_phones(body.model_dump(), "customer_phone"), user)
 
 
 @router.get("/invoices/{iid}")
@@ -128,7 +127,7 @@ async def credit_note(iid: str, body: CreditIn, user=Depends(require("finance", 
         raise HTTPException(422, "That is more than was paid")
     if can(user, "finance", "a"):
         return {"approval_required": False, "credit_note": await apply_credit_note(inv, body.model_dump(), user)}
-    return await ask_approval("credit_note", "invoice", iid, f"{inv['number']}: {'refund' if body.refund else 'credit/write-off'} {rupees(body.amount)}",
+    return await ask_approval("credit_note", "invoice", iid, f"Invoice {inv['number']}: {'give back' if body.refund else 'take off'} {rupees(body.amount)}",
                               body.model_dump(), user, body.reason)
 
 
@@ -210,8 +209,7 @@ async def ledger(ledger: Optional[str] = None, ref_id: Optional[str] = None, acc
             f[k] = v
     if frm or to:
         f["day"] = days_between(frm, to)
-    if q:
-        f["$or"] = [{"description": contains(q)}, {"code": contains(q)}]
+    f = search(f, q, "description", "code")
     out = await find_page("ledger_entries", f, page, sort=(("posted_at", -1), ("code", -1)))
     sums = {s["_id"]: s["t"] for s in await db.ledger_entries.aggregate([{"$match": f}, {"$group": {"_id": "$direction", "t": {"$sum": "$amount"}}}]).to_list(2)}
     return {**out, "in": r2(sums.get("in", 0)), "out": r2(sums.get("out", 0))}
@@ -239,8 +237,7 @@ async def list_expenses(category: Optional[str] = None, q: Optional[str] = None,
         f["category"] = category
     if frm or to:
         f["date"] = days_between(frm, to)
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("description", "vendor", "code", "bill_ref", "category")]
+    f = search(f, q, "description", "vendor", "code", "bill_ref", "category")
     out = await find_page("expenses", f, page, sort=(("date", -1), ("created_at", -1)))
     live = {**f, "reversed": {"$ne": True}}
     s = await db.expenses.aggregate([{"$match": live}, {"$group": {"_id": None, "t": {"$sum": "$amount"}, "g": {"$sum": {"$ifNull": ["$gst_amount", 0]}}}}]).to_list(1)

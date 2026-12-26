@@ -15,7 +15,7 @@ from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import contains, csv_cell, given, normalize_phone
+from app.core.text import csv_cell, given, normalize_phone, search
 from app.domain.leads import CLOSED, CUSTOMER_TYPES, INTERESTS, LEAD_STAGES, OPEN_STAGES, SOURCES, match_query, match_score
 from app.services.deals import OPEN as OPEN_DEALS
 from app.services.deals import create_deal
@@ -90,8 +90,7 @@ def _filter(user, stage=None, source=None, assigned_to=None, interest=None, q=No
         f["next_follow_up"] = {"$lt": ist_now_str(), "$ne": None}
         if not stage:
             f["stage"] = {"$in": OPEN_STAGES}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("name", "phone", "code", "email", "organization", "preferred_locations")]
+    f = search(f, q, "name", "phone", "code", "email", "organization", "preferred_locations")
     return f
 
 

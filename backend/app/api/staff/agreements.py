@@ -14,7 +14,7 @@ from app.core.ids import new_id, next_code
 from app.core.once import only_once
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings
-from app.core.text import DATE, contains, given
+from app.core.text import DATE, given, search
 from app.domain.agreements import TEMPLATES, default_clauses, fy_label, nice_title, render_blocks, stamp_line, template_list
 from app.services.agreements import agreement_file, file_copies, file_name, places_for, prefill, render_agreement, store_pdf
 from app.services.places import head_office_id
@@ -88,8 +88,7 @@ async def preview_agreement(body: AgreementIn, user=Depends(require("agreements"
 async def list_agreements(entity_type: Optional[str] = None, entity_id: Optional[str] = None, q: Optional[str] = None, status: Optional[str] = None,
                           template: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("agreements", "r"))):
     f = {"deleted": {"$ne": True}, **scope(user, "agreements"), **given(entity_type=entity_type, entity_id=entity_id, status=status, template=template)}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("title", "code", "party_names")]
+    f = search(f, q, "title", "code", "party_names")
     return await find_page("agreements", f, page, {"data": 0, "clauses": 0, "extra_clauses": 0, "final_blocks": 0})
 
 

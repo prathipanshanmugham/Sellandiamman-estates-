@@ -12,7 +12,7 @@ from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, contains
+from app.core.text import DATE, MONTH, search
 from app.documents.receipts import bill_receipt_pdf_bytes
 from app.domain.money import r2, rupees
 from app.domain.rent import BILL_KINDS, PAY_METHODS, compute_amount, period_text
@@ -77,8 +77,7 @@ async def list_charges(status: Optional[str] = None, kind: Optional[str] = None,
         f["status"] = status
     if kind:
         f["kind"] = kind
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("label", "tenant_name", "property_title", "code", "lease_code", "consumer_no")]
+    f = search(f, q, "label", "tenant_name", "property_title", "code", "lease_code", "consumer_no")
     out = await find_page("lease_charges", f, page, sort=(("due_date", -1), ("created_at", -1)))
     due = await db.lease_charges.aggregate([{"$match": {**f, "status": {"$in": list(OPEN)}}}, {"$group": {
         "_id": None, "amount": {"$sum": "$amount"}, "paid": {"$sum": "$paid"}}}]).to_list(1) if status not in ("paid", "waived") else []

@@ -40,8 +40,9 @@ STAGES = ["negotiation", "agreement", "closing", "won", "cancelled", "disputed"]
 
 
 def default_checklist(kind):
-    base = ["Commission agreement signed", "Identity verified (parties)", "Title / ownership documents reviewed"]
-    extra = {"sale": ["Sale agreement drafted", "Registration date fixed"],
-             "rent": ["Rental agreement executed", "Deposit received", "Move-in checklist"],
-             "lease": ["Lease deed executed", "Security deposit received", "Handover completed"]}
+    """What to collect before a deal closes. The first is between us and whoever pays the commission; the buyer does not see it."""
+    base = ["Commission agreed in writing", "Identity papers checked", "Ownership papers checked"]
+    extra = {"sale": ["Sale agreement written", "Registration date fixed"],
+             "rent": ["Rental agreement signed", "Deposit received", "Handover noted: keys, meters, fittings"],
+             "lease": ["Lease deed signed", "Deposit received", "Handover noted: keys, meters, fittings"]}
     return [{"item": i, "done": False} for i in base + extra.get(kind, [])]

@@ -17,7 +17,7 @@ from app.core.db import db
 from app.core.ids import new_id
 from app.core.roles import ROLES
 from app.core.security import rate_limit, verify_password
-from app.core.text import contains
+from app.core.text import search
 from app.domain.vault import PRESET, PRESETS, STAFF_ROLE_KEYS, VAULT_CATEGORIES
 from app.services.vault import (
     HISTORY_KEEP,
@@ -136,8 +136,7 @@ async def list_items(category: Optional[str] = None, q: Optional[str] = None, pr
         f["category"] = category
     if property_id:
         f["property_ids"] = property_id
-    if q:
-        f.setdefault("$and", []).append({"$or": [{k: contains(q, 40)} for k in ("title", "username", "url", "tags")]})
+    f = search(f, q, "title", "username", "url", "tags")
     rows = [item_view(user, it) for it in await db.vault_items.find(f, {"_id": 0, "secret": 0}).sort("title", 1).to_list(2000)]
     if due:
         rows = [r for r in rows if r["rotate_due"]]

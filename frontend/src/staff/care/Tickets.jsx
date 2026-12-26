@@ -30,7 +30,7 @@ function LogRequest({ open, onClose, types }) {
 
 export default function Tickets() {
   const { can } = useAuth();
-  const { f, set, list } = useListPage("/tickets", { status: "active", category: "", mine: "", q: "", new: "", lease: "", property: "" }, { ui: ["new", "lease", "property"] });
+  const { f, set, list } = useListPage("/tickets", { status: "active", category: "", mine: "", q: "", new: "", lease: "", property: "" }, { ui: ["new", "lease", "property"], every: { status: "" } });
   const types = useShared("/tickets/options", { categories: [] }).categories;
   const n = useGet("/tickets/stats", { at: list.total }).data || {};
   return (

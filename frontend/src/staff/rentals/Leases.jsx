@@ -39,12 +39,12 @@ function NewLease({ open, onClose }) {
 
 export default function Leases() {
   const { can } = useAuth();
-  const { f, set, list } = useListPage("/leases", { status: "active", q: "", sort: "", property_id: "", owner_id: "", new: "", property: "", deal: "" }, { ui: ["new", "property", "deal"] });
+  const { f, set, list } = useListPage("/leases", { status: "active", q: "", sort: "", property_id: "", owner_id: "", new: "", property: "", deal: "" }, { ui: ["new", "property", "deal"], every: { status: "" } });
   const n = list.extra.counts || {};
   return (
     <div>
       <PageHeader title="Leases">{can("leases", "w") && <button type="button" className="btn-dark" onClick={() => set({ new: "1" })} data-testid="new-lease-btn">Make a lease</button>}</PageHeader>
-      <Chips value={f.status} onChange={(status) => set({ status })} testid="lease-status" items={[["active", "Running", n.active], ["ending", "Ending within 60 days", n.ending], ["expired", "Past the end", n.expired], ["arrears", "Late with rent", n.arrears], ["ended", "Ended", n.ended], ["deposit", "Deposit to give back", n.deposit]]} />
+      <Chips value={f.status} onChange={(status) => set({ status })} testid="lease-status" items={[["active", "Running", n.active], ["ending", "Ending within 60 days", n.ending], ["expired", "Past the end", n.expired], ["arrears", "Late with rent", n.arrears], ["ended", "Ended", n.ended], ["deposit", "Deposit to give back", n.deposit], ["", "All"]]} />
       <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Tenant, mobile, home or number" className="sm:!w-80" /><Pick name="Order" value={f.sort} onChange={(sort) => set({ sort })} options={options([["", "Ends first"], ["tenant", "Tenant"], ["arrears", "Oldest late rent"], ["new", "Newest first"]])} /></Filters>
       <DataTable list={list} testid="leases-table" to={(l) => `/erp/leases/${l.id}`} empty="No leases here." columns={[
         { key: "code", label: "Number", m: "top" }, { key: "tenant_name", label: "Tenant", m: "title", render: (l) => l.tenant_name }, { key: "property_title", label: "Home or shop", m: "wide", render: (l) => l.property_title }, { key: "rent", label: "Rent", right: true, render: (l) => inr(l.rent) },

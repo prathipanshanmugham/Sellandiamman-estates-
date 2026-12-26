@@ -9,7 +9,7 @@ from app.core.audit import audit
 from app.core.db import db
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PERMS, PORTAL_ROLES, ROLES
-from app.core.text import DATE, contains
+from app.core.text import DATE, search, tidy_phones
 from app.services.logins import (
     UserIn,
     cancel_invitation,
@@ -56,9 +56,7 @@ async def users_lite(user=Depends(staff_user)):
 async def list_users(kind: Optional[str] = None, q: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("users", "r"))):
     """kind=staff or kind=customers narrows the list."""
     f = {"staff": {"role": {"$nin": PORTAL_ROLES}}, "customers": {"role": {"$in": PORTAL_ROLES}}}.get(kind, {})
-    if q:
-        f = {**f, "$or": [{"name": contains(q)}, {"email": contains(q)}, {"phone": contains(q)}]}
-    return await find_page("users", f, page, {k: v for k, v in SECRET_FIELDS.items() if k != "_id"}, (("active", -1), ("name", 1)))
+    return await find_page("users", search(f, q, "name", "email", "phone", "designation"), page, {k: v for k, v in SECRET_FIELDS.items() if k != "_id"}, (("active", -1), ("name", 1)))
 
 
 @router.post("/users")
@@ -84,6 +82,7 @@ async def update_user(uid: str, body: UserPatch, user=Depends(require("users", "
         check_grant(user, upd["role"])
         if upd["role"] in PORTAL_ROLES or target["role"] in PORTAL_ROLES:
             raise HTTPException(422, "A customer login cannot become a staff login, or the other way round")
+    tidy_phones(upd, "phone", "whatsapp")
     if "branch_ids" in upd:
         upd["branch_ids"] = await check_branches(upd["branch_ids"])
     if "reports_to" in upd:

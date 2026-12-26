@@ -28,7 +28,7 @@ function Notices({ done, may }) {
 const more = (status) => (status === "pending" ? { key: "note", label: "They wrote", m: "wide", render: (n) => n.note || "-" } : { key: "handled_by", label: "Handled by", render: (n) => `${n.handled_by || "-"}, ${fmtDate(n.handled_at)}` });
 
 function Rent({ done, may }) {
-  const { f, set, list } = useListPage("/leases", { tab: "", status: "arrears", q: "", sort: "arrears" }, { ui: ["tab"] });
+  const { f, set, list } = useListPage("/leases", { tab: "", status: "arrears", q: "", sort: "arrears" }, { ui: ["tab"], every: { status: "active" } });
   const win = useWindow();
   const n = list.extra.counts || {};
   const late = f.status === "arrears";
@@ -47,11 +47,11 @@ function Rent({ done, may }) {
 }
 
 function Bills({ done, may }) {
-  const { f, set, list } = useListPage("/charges", { tab: "", status: "open", kind: "", q: "" }, { ui: ["tab"] });
+  const { f, set, list } = useListPage("/charges", { tab: "", status: "open", kind: "", q: "" }, { ui: ["tab"], every: { status: "" } });
   const win = useWindow();
   return (
     <>
-      <Chips value={f.status} onChange={(status) => set({ status })} testid="bill-status" items={[["open", "To be paid"], ["overdue", "Late"], ["paid", "Paid"], ["waived", "Let off"]]} />
+      <Chips value={f.status} onChange={(status) => set({ status })} testid="bill-status" items={[["open", "To be paid"], ["overdue", "Late"], ["paid", "Paid"], ["waived", "Let off"], ["", "All"]]} />
       <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Tenant, home, bill or consumer no." className="sm:!w-80" /><Pick all="Every kind" value={f.kind} onChange={(kind) => set({ kind })} options={BILLS} /></Filters>
       {list.extra.balance > 0 && <p className="mb-3 text-sm text-slate-700">Still to come from these bills: <b className="tabular">{inr(list.extra.balance)}</b></p>}
       <DataTable list={list} testid="bills-table" empty="No bills here. Add one on the lease." columns={[

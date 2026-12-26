@@ -17,12 +17,12 @@ import { PasswordField } from "./SignIn";
 
 const picture = (svg) => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
-export function TwoStep({ onDone }) {
+export function TwoStep({ onStart, onDone }) {
   const [s, setS] = useState(null);
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(null);
   const [error, setError] = useState("");
-  const start = async () => { setError(""); try { setS(await post("/auth/mfa/setup")); } catch (e) { setError(errMsg(e)); } };
+  const start = async () => { setError(""); try { setS(await post("/auth/mfa/setup")); onStart?.(); } catch (e) { setError(errMsg(e)); } };
   const finish = async (e) => { e.preventDefault(); setError(""); try { setRecovery((await post("/auth/mfa/enable", { code })).recovery_codes); } catch (x) { setError(errMsg(x)); } };
   if (recovery) {
     return (
@@ -35,7 +35,7 @@ export function TwoStep({ onDone }) {
     );
   }
   if (!s) {
-    return <div className="space-y-3"><p className="text-sm text-slate-600">After your password you also type a 6-digit code from an app on your phone, such as Google Authenticator or Microsoft Authenticator. Both are free.</p>{error && <p className="text-sm text-red-700" role="alert">{error}</p>}<Do className="btn-dark btn-sm" onClick={start} data-testid="mfa-start-btn">Set it up</Do></div>;
+    return <div className="space-y-3"><p className="text-sm text-slate-600">With this on, nobody can use your account with the password alone: you also type a 6-digit code from an app on your phone, such as Google Authenticator or Microsoft Authenticator. Both are free.</p>{error && <p className="text-sm text-red-700" role="alert">{error}</p>}<Do className="btn-dark btn-sm" onClick={start} data-testid="mfa-start-btn">Set it up</Do></div>;
   }
   return (
     <form onSubmit={finish} className="space-y-4" data-testid="mfa-setup">
@@ -91,16 +91,15 @@ const device = (ua = "") => {
 
 export function SecuritySections() {
   const { user, refresh } = useAuth();
-  const [setup, setSetup] = useState(false);
+  const [setup, setSetup] = useState(false); // the recovery codes stay on the screen until they are saved
   const win = useWindow();
   const sessions = useGet("/auth/sessions");
   return (
     <>
       <Section title="Password" testid="password-section"><NewPasswordForm onDone={sessions.reload} /></Section>
-      <Section title="2-step sign-in" testid="mfa-section" actions={<Badge v={user.mfa_enabled ? "on" : "off"} tone={user.mfa_enabled ? "green" : "amber"} testid="mfa-status" />}>
+      <Section title="2-step sign-in" testid="mfa-section" actions={!setup && <Badge v={user.mfa_enabled ? "on" : "off"} tone={user.mfa_enabled ? "green" : "amber"} testid="mfa-status" />}>
         {user.mfa_enabled && !setup ? <div className="space-y-3"><p className="flex items-start gap-2 text-sm text-slate-700"><ShieldCheck size={17} className="mt-0.5 shrink-0 text-emerald-700" />A code from your phone is asked for at every sign-in. If the phone is lost and you have no recovery code, an administrator can reset it.</p><button type="button" className="btn-line btn-sm" onClick={() => win.open("off")} data-testid="mfa-disable-btn">Switch it off</button></div>
-          : setup ? <TwoStep onDone={async () => { await refresh(); setSetup(false); sessions.reload(); }} />
-            : <div className="space-y-3"><p className="text-sm text-slate-600">With this on, nobody can use your account with the password alone.</p><button type="button" className="btn-dark btn-sm" onClick={() => setSetup(true)} data-testid="mfa-open-setup">Set it up</button></div>}
+          : <TwoStep onStart={() => setSetup(true)} onDone={async () => { await refresh(); setSetup(false); sessions.reload(); }} />}
       </Section>
       <Section title="Where you are signed in" testid="sessions-section" note="Changing your password signs the others out.">
         <Load of={sessions} compact>{(rows) => <ul className="divide-y divide-slate-100">{rows.map((s, i) => <li key={i} className="flex items-center justify-between gap-2 py-2.5 text-sm"><span className="min-w-0"><span className="block text-slate-800">{device(s.user_agent)}</span><span className="text-xs text-slate-500">since {fmtDateTime(s.created_at)}{s.ip ? ` · ${s.ip}` : ""}</span></span>{s.current && <Badge v="this device" tone="green" />}</li>)}</ul>}</Load>

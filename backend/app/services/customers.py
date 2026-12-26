@@ -10,7 +10,7 @@ from app.core.clock import day_start, now, now_iso, today_str
 from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.ids import new_id, next_code
-from app.core.text import contains, normalize_phone, same_text
+from app.core.text import normalize_phone, same_text, search
 from app.domain.rent import period_text
 from app.domain.stays import PLATFORMS
 from app.services.places import head_office_id
@@ -108,8 +108,7 @@ async def get_customer_or_404(user, cid):
 
 def customer_filter(user, q=None, type=None, tag=None, city=None, consent=None, kyc=None, inactive_days=None):
     f = {**ALIVE, **scope(user, "customers")}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("name", "phone", "alt_phone", "email", "code", "organization")]
+    f = search(f, q, "name", "phone", "alt_phone", "email", "code", "organization")
     if type:
         f["types"] = type
     if tag:

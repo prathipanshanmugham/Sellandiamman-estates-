@@ -125,7 +125,7 @@ class TestCustomers:
         r = a.post(f"{API}/customers/{one['customer_id']}/merge", json={"into_id": two["customer_id"]})
         assert r.status_code == 200, r.text
         assert ok(a.get(f"{API}/leads/{one['id']}"))["customer_id"] == two["customer_id"]
-        assert ok(a.get(f"{API}/customers"))["total"] == len(items(a, "/customers"))
+        assert [c["id"] for c in items(a, "/customers", q=one["phone"])] == [two["customer_id"]], "one record is left, found by either number"
 
 
 class TestDeals:

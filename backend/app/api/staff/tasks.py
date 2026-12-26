@@ -11,7 +11,7 @@ from app.core.db import db
 from app.core.ids import new_id
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains, given
+from app.core.text import DATE, given, search
 from app.services.people import check_assignee, names_of
 
 router = APIRouter()
@@ -60,9 +60,7 @@ async def list_tasks(status: str = "open", mine: bool = False, kind: Optional[st
             "today": {"status": {"$ne": "done"}, "due_date": today}, "done": {"status": "done"}, "all": {}}
     if status not in want:
         raise HTTPException(422, "Unknown status")
-    parts = [seen, want[status], given(kind=kind, related_id=related_id, assigned_to=user["id"] if mine else assigned_to)]
-    if q:
-        parts.append({"$or": [{"title": contains(q)}, {"description": contains(q)}]})
+    parts = [seen, want[status], given(kind=kind, related_id=related_id, assigned_to=user["id"] if mine else assigned_to), search({}, q, "title", "description")]
     order = [("done_at", -1), ("created_at", -1)] if status == "done" else [("due_date", 1), ("created_at", -1)]
     out = await find_page("tasks", {"$and": parts}, page, None, order)
     names = await names_of([t.get("assigned_to") for t in out["items"]] + [t.get("created_by") for t in out["items"]])

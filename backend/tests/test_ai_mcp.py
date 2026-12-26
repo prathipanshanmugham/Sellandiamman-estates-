@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 import requests
-from helpers import ADMIN, API, ip, items, login, today
+from helpers import ADMIN, API, ip, items, login, phone, tag, today
 from helpers import DOMAIN as D
 from helpers import ok as body_of
 
@@ -129,10 +129,12 @@ class TestWhatAgentsSee:
         types = {t["type"] for g in ok(a["key"], "list_record_types")["groups"] for t in g["types"]}
         assert {"leads", "customers", "properties", "deals"} <= types and not {"invoices", "leases", "investors"} & types
         vid = uid(s, f"sales.agent@{D}")
+        in_the_app = lambda: body_of(login(f"sales.agent@{D}").get(f"{API}/leads"))["total"]  # noqa: E731
+        before = in_the_app()
         leads = ok(a["key"], "list_records", {"type": "leads", "page_size": 100})
         assert leads["total"] > 0 and all(x.get("assigned_to") == vid for x in leads["items"]), "a sales agent sees only their own leads"
-        # the same list as the person gets in the app
-        assert leads["total"] == body_of(login(f"sales.agent@{D}").get(f"{API}/leads"))["total"]
+        # the same list as the person gets in the app (other tests add enquiries meanwhile)
+        assert before <= leads["total"] <= in_the_app()
         one = ok(a["key"], "get_record", {"type": "leads", "id": leads["items"][0]["code"]})
         assert one["record"]["id"] == leads["items"][0]["id"]
         err, text = call(a["key"], "list_records", {"type": "invoices"})
@@ -143,6 +145,18 @@ class TestWhatAgentsSee:
         assert any(x["id"] == leads["items"][0]["id"] for x in found["results"].get("leads", []))
         ov = ok(a["key"], "overview")
         assert "dashboard" in ov and "ceo_view" not in ov
+
+    def test_lists_longer_than_one_page(self):
+        """An agent used to be told "50 in all" when there were more, and could not reach the rest."""
+        word = tag()
+        rows = "\n".join(f"TEST_Many {word} {i:02},{phone()},buy" for i in range(55))
+        done = body_of(login(*ADMIN).post(f"{API}/leads/import", files={"file": ("many.csv", f"name,phone,interest\n{rows}\n", "text/csv")}))
+        assert done["created"] == 55, done
+        a = make_agent(boss(), f"director@{D}", "read")
+        whole = ok(a["key"], "list_records", {"type": "leads", "query": word, "page_size": 100})
+        assert whole["total"] == len(whole["items"]) == 55
+        third = ok(a["key"], "list_records", {"type": "leads", "query": word, "sort": "name", "page_size": 20, "page": 3})
+        assert third["total"] == 55 and [x["name"][-2:] for x in third["items"]] == [f"{i:02}" for i in range(40, 55)]
 
     def test_filters_sort_dates_and_pages(self):
         a = make_agent(boss(), f"director@{D}", "read")

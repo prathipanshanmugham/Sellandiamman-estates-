@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -6,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.ai.answers import MAX_TEXT, ToolError, pack  # noqa: E402
 from app.core.clock import ist_day, moments_between  # noqa: E402
 from app.core.text import csv_cell, normalize_phone  # noqa: E402
 from app.domain import ical  # noqa: E402
@@ -149,3 +151,15 @@ def test_phone_numbers():
 
 def test_formulas_in_exports_are_harmless():
     assert csv_cell("=1+1").startswith("'") and csv_cell("+919876543210") in ("'+919876543210", "+919876543210") and csv_cell("Plain") == "Plain"
+
+
+def test_long_answers_for_agents_lose_rows_not_their_end():
+    """The text used to be cut at 60,000 letters, in the middle of a record."""
+    rows = [{"id": i, "about": "x" * 900} for i in range(100)]
+    out = json.loads(pack({"type": "leads", "total": 100, "items": rows}))
+    assert len(json.dumps(out)) <= MAX_TEXT + 2000 and 50 <= len(out["items"]) < 100 and out["items"][-1] == rows[len(out["items"]) - 1]
+    assert "page_size of 60 or less" in out["cut_short"]
+    assert json.loads(pack({"a": {"b": rows}, "c": [1, 2]}))["c"] == [1, 2]
+    assert "cut_short" not in pack({"items": rows[:5]})
+    with pytest.raises(ToolError):
+        pack({"text": "x" * (MAX_TEXT + 1)})

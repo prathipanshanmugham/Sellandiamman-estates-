@@ -11,7 +11,8 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from app.ai.tools import APP_NAME, MAX_TEXT, PROMPTS, TOOL_MAP, Ctx, ToolError, instructions, tool_defs
+from app.ai.answers import ToolError, pack
+from app.ai.tools import APP_NAME, PROMPTS, TOOL_MAP, Ctx, instructions, tool_defs
 from app.core.access import REQ_BRANCH
 from app.core.agents import agent_identity, agent_is_live
 from app.core.clock import now, now_iso
@@ -136,9 +137,7 @@ async def _handle(ctx: Ctx, msg, company):
             if missing:
                 raise ToolError(f"Missing: {', '.join(missing)}")
             result = await t["fn"](ctx, args)
-            text = json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
-            if len(text) > MAX_TEXT:
-                text = text[:MAX_TEXT] + ' …(cut short: ask for fewer rows, a smaller page_size or specific fields)'
+            text = pack(result)
             await _log(ctx, "tools/call", name, args, True, None, int((time.time() - t0) * 1000))
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
         except (ToolError, HTTPException) as ex:

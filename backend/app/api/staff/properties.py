@@ -14,7 +14,7 @@ from app.core.files import IMAGE_TYPES, save_upload
 from app.core.ids import new_id, next_code
 from app.core.notify import notify_roles
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains, given, same_text
+from app.core.text import DATE, given, same_text, search
 from app.domain.listings import CATEGORIES, RESTRICTED_FOR_MARKETING, can_transition, comparable, geo_fields, sqft
 from app.services import catalogue
 from app.services import properties as P
@@ -134,8 +134,7 @@ async def list_props(status: Optional[str] = None, category: Optional[str] = Non
     if expiring:
         f.update({"status": {"$in": ["published", "under_offer", "ready_to_market", "verified"]},
                   "authorization.expiry": {"$lte": (today_ist() + timedelta(days=30)).isoformat()}})
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("title", "code", "listing_id", "locality", "city", *(() if user["role"] == "marketing" else ("internal_address", "survey_no")))]
+    f = search(f, q, "title", "code", "listing_id", "locality", "city", *(() if user["role"] == "marketing" else ("internal_address", "survey_no")))
     order = {"recent": [("created_at", -1)], "updated": [("updated_at", -1)], "title": [("title", 1)], "price": [("compare_price", -1)]}.get(sort, [("created_at", -1)])
     out = await find_page("properties", f, page, LIST_FIELDS, order)
     for p in out["items"]:

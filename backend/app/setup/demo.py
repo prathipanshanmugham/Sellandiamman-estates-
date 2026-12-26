@@ -855,7 +855,7 @@ async def seed_demo():
 
     # leave a couple of fresh notifications for the director
     await notify([users["director"]["id"], admin["id"]], "Approval needed: commission change",
-                 f"{d4['code']}: commission → 1.25%", "/erp/approvals", dedupe="seed-ap")
+                 f"Deal {d4['code']}: change the commission to 1.25%", "/erp/approvals", dedupe="seed-ap")
     logger.info("Demo data seeded")
 
 

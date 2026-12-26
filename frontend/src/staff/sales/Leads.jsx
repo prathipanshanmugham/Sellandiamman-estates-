@@ -52,7 +52,7 @@ export default function Leads() {
   const nav = useNavigate();
   const { can, user } = useAuth();
   const dialog = useDialog();
-  const { f, set, list } = useListPage("/leads", { stage: "open", source: "", interest: "", assigned_to: "", q: "", overdue: "", sort: "", view: "", new: "" }, { ui: ["view", "new"] });
+  const { f, set, list } = useListPage("/leads", { stage: "open", source: "", interest: "", assigned_to: "", q: "", overdue: "", sort: "", view: "", new: "" }, { ui: ["view", "new"], every: { stage: "all" } });
   const canAssign = user.role !== "sales_agent";
   const stage = f.stage === "all" ? "" : f.stage;
   const n = list.extra.counts || {};

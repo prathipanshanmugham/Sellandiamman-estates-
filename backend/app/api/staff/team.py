@@ -12,7 +12,7 @@ from app.core.db import db
 from app.core.files import IMAGE_TYPES
 from app.core.roles import PORTAL_ROLES, ROLES
 from app.core.settings import get_settings
-from app.core.text import normalize_phone
+from app.core.text import tidy_phones
 from app.documents.org_chart import org_pdf_bytes
 from app.services.places import PUBLIC_BRANCH
 
@@ -48,10 +48,7 @@ class MeIn(BaseModel):
 
 @router.patch("/team/me")
 async def update_me(body: MeIn, user=Depends(staff_user)):
-    upd = body.model_dump(exclude_unset=True)
-    for k in ("phone", "whatsapp"):
-        if upd.get(k):
-            upd[k] = normalize_phone(upd[k])
+    upd = tidy_phones(body.model_dump(exclude_unset=True), "phone", "whatsapp")
     if upd.get("photo"):
         m = re.match(r"^data:(image/(?:png|jpeg|webp));base64,", upd["photo"])
         if not m or m.group(1) not in IMAGE_TYPES:

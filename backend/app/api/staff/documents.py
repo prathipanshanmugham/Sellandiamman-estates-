@@ -13,7 +13,7 @@ from app.core.db import db
 from app.core.files import DOC_TYPES, IMAGE_TYPES, file_link, save_upload
 from app.core.ids import new_id
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains, given
+from app.core.text import DATE, given, search
 from app.services import properties as P
 from app.services.records import KINDS, about, record_or_404
 
@@ -57,8 +57,7 @@ async def list_docs(entity_type: Optional[str] = None, entity_id: Optional[str] 
             f["$and"] = [{"$or": [branch_filter(user), {"branch_id": None}]}]
         else:
             f.update(branch_filter(user))
-    if q:
-        f["$or"] = [{k: contains(q, 40)} for k in ("original_name", "doc_type", "notes")]
+    f = search(f, q, "original_name", "doc_type", "notes")
     if expiring:
         f["expiry_date"] = {"$ne": None, "$lte": (today_ist() + timedelta(days=30)).isoformat()}
     out = await find_page("documents", f, page, HIDE, [("expiry_date", 1)] if expiring else [("created_at", -1)])

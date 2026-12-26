@@ -13,7 +13,7 @@ from app.core.ids import new_id
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings
-from app.core.text import DATE, contains, given, normalize_phone
+from app.core.text import DATE, given, normalize_phone, search
 from app.documents.pdf import inr, make_pdf
 from app.domain.commission import calc_commission
 from app.domain.money import r2, rupees
@@ -117,8 +117,7 @@ async def list_deals(stage: Optional[str] = None, q: Optional[str] = None, prope
     if stage:
         f["stage"] = {"$in": list(D.OPEN)} if stage == "open" else stage
     f.update(given(property_id=property_id, lead_id=lead_id))
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("title", "code", "buyer_name", "buyer_phone", "property_title")]
+    f = search(f, q, "title", "code", "buyer_name", "buyer_phone", "property_title")
     out = await find_page("deals", f, page, {"history": 0, "offers": 0, "checklist": 0})
     rows = await db.deals.aggregate([{"$match": base}, {"$group": {"_id": "$stage", "n": {"$sum": 1}, "value": {"$sum": {"$ifNull": ["$agreed_value", 0]}},
                                                                    "commission": {"$sum": {"$ifNull": ["$expected_commission", 0]}}}}]).to_list(20)
@@ -220,7 +219,7 @@ async def set_commission(did: str, body: CommissionIn, user=Depends(require("dea
         raise HTTPException(422, str(e))
     needs = d.get("commission") and ((await get_settings()).get("approvals") or {}).get("commission_change", True)
     if needs and not can(user, "deals", "a"):
-        return await ask_approval("commission_change", "deal", did, f"{d['code']}: commission → {rupees(calc['gross'])}", payload, user, body.reason)
+        return await ask_approval("commission_change", "deal", did, f"Deal {d['code']}: change the commission to {rupees(calc['gross'])}", payload, user, body.reason)
     return {"approval_required": False, "commission": await D.apply_commission(d, payload, user)}
 
 

@@ -10,7 +10,7 @@ from app.core.clock import now_iso, today_str
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains, given, normalize_phone
+from app.core.text import DATE, given, normalize_phone, search
 from app.services.workorders import ACTIVE, DONE, change_work_order, create_work_order, work_order_or_404
 
 router = APIRouter()
@@ -71,8 +71,7 @@ async def list_wo(status: Optional[str] = None, q: Optional[str] = None, propert
     groups = {"active": {"status": {"$in": list(ACTIVE)}}, "late": late, "done": {"status": {"$in": list(DONE)}}}
     f = {**base, **(groups.get(status) or ({"status": status} if status else {}))}
     f.update(given(property_id=property_id, vendor_id=vendor_id))
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("title", "code", "property_title", "vendor_name")]
+    f = search(f, q, "title", "code", "property_title", "vendor_name")
     out = await find_page("work_orders", f, page, {"history": 0})
     counts = {k: await db.work_orders.count_documents({**base, **g}) for k, g in groups.items()}
     return {**out, "counts": counts}

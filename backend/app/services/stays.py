@@ -105,10 +105,22 @@ async def blocked_by(property_id, check_in, check_out):
     return await db.stay_blocks.find_one({"property_id": property_id, "start": {"$lt": check_out}, "end": {"$gt": check_in}}, {"_id": 0})
 
 
+def _closed(blk):
+    return f"The home is closed from {say_days(blk['start'], blk['end'])} ({(blk.get('reason') or 'closed').replace('_', ' ')})"
+
+
 async def check_not_blocked(property_id, check_in, check_out):
     blk = await blocked_by(property_id, check_in, check_out)
     if blk:
-        raise HTTPException(409, f"The home is closed from {say_days(blk['start'], blk['end'])} ({(blk.get('reason') or 'closed').replace('_', ' ')})")
+        raise HTTPException(409, _closed(blk))
+
+
+async def taken_by(property_id, check_in, check_out):
+    """What already holds one of these nights, in words. None when the home is free."""
+    other = await db.bookings.find_one({"property_id": property_id, "status": {"$in": LIVE}, "check_in": {"$lt": check_out}, "check_out": {"$gt": check_in}},
+                                       {"_id": 0, "code": 1})
+    blk = None if other else await blocked_by(property_id, check_in, check_out)
+    return f"These nights are taken by booking {other['code']}" if other else _closed(blk) if blk else None
 
 
 # ---------------- Prices ----------------

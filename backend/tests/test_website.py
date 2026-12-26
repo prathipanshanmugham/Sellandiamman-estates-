@@ -94,11 +94,11 @@ class TestListings:
         assert requests.get(f"{API}/public/properties/{lid}").status_code == 404
 
     def test_brochure(self):
-        assert is_pdf(requests.get(f"{API}/public/properties/{cards()[0]['listing_id']}/brochure.pdf"))
+        assert is_pdf(requests.get(f"{API}/public/properties/{publish(make_property()['id'])['listing_id']}/brochure.pdf"))
         assert requests.get(f"{API}/public/properties/NOPE-1/brochure.pdf").status_code == 404
 
     def test_share_preview(self):
-        p = cards()[0]
+        p = publish(make_property()["id"])
         r = requests.get(f"{API}/share/p/{p['listing_id']}")
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
         assert 'property="og:title"' in r.text and 'property="og:image"' in r.text and f"/properties/{p['listing_id']}" in r.text

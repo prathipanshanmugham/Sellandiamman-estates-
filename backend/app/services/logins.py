@@ -21,7 +21,7 @@ from app.core.ids import new_id
 from app.core.notify import send_email
 from app.core.roles import PORTAL_ROLES, ROLES
 from app.core.security import hash_password
-from app.core.text import DATE
+from app.core.text import DATE, tidy_phones
 
 EMAIL_RE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 LOGIN_LABEL = {"tenant": "tenant", "owner": "owner / lessor", "investor": "investor", "buyer": "buyer"}
@@ -103,8 +103,8 @@ async def create_account(body: UserIn, actor):
     if any(u["role"] == body.role or not portal or u["role"] not in PORTAL_ROLES for u in others):
         raise HTTPException(409, "This email address already has a login")
     known = next((u for u in others if u.get("active") and u.get("password_hash")), None)
-    uid = new_id()
-    doc = {"id": uid, "email": email, "name": body.name.strip(), "role": body.role, "phone": body.phone,
+    uid, numbers = new_id(), tidy_phones({"phone": body.phone, "whatsapp": body.whatsapp}, "phone", "whatsapp")
+    doc = {"id": uid, "email": email, "name": body.name.strip(), "role": body.role, "phone": numbers["phone"],
            "branch_ids": [] if portal else await check_branches(body.branch_ids),
            "active": bool(body.password or known), "invited": not (body.password or known), "created_at": now_iso(),
            "owner_id": None, "investor_id": None, "customer_id": None,
@@ -114,7 +114,7 @@ async def create_account(body: UserIn, actor):
         if known:  # the same person: their 2-step sign-in covers this login as well
             doc.update({k: known[k] for k in ("mfa_enabled", "mfa_secret", "mfa_recovery", "mfa_enabled_at") if k in known})
     else:
-        doc.update({"designation": body.designation, "department": body.department, "whatsapp": body.whatsapp,
+        doc.update({"designation": body.designation, "department": body.department, "whatsapp": numbers["whatsapp"],
                     "joined_on": body.joined_on, "reports_to": await check_manager(uid, body.reports_to),
                     "show_in_directory": True})
     try:

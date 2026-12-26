@@ -14,7 +14,7 @@ from app.core.ids import new_id, next_code
 from app.core.notify import notify
 from app.core.once import only_once
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, contains, normalize_phone, same_text
+from app.core.text import DATE, normalize_phone, same_text, search
 from app.domain.money import r2, rupees
 from app.domain.returns import fy_start, holding_values, xirr
 from app.services import investors as S
@@ -56,8 +56,7 @@ class InviteIn(BaseModel):
 @router.get("/investors")
 async def list_investors(q: Optional[str] = None, page: Page = Depends(paging), user=Depends(require("investors", "r"))):
     f = {"deleted": {"$ne": True}}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("name", "phone", "code", "email")]
+    f = search(f, q, "name", "phone", "code", "email")
     out = await find_page("investors", f, page, {"notes": 0})
     ids = [i["id"] for i in out["items"]]
     own = await S.books(await db.investments.distinct("project_id", {"investor_id": {"$in": ids}}))

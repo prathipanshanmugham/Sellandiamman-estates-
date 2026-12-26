@@ -100,7 +100,7 @@ export function DataTable({ columns, rows, list, onRow, to, empty = "Nothing her
           <thead><tr>{cols.map((c) => <th key={c.key} className={c.right ? "!text-right" : ""}>{c.label}</th>)}</tr></thead>
           <tbody>
             {data.map((r, i) => <Row key={r.id || i} r={r} i={i} cols={cols} to={to?.(r)} onRow={onRow} open={open} testid={testid} />)}
-            {first && <tr><td colSpan={cols.length} className="empty-cell py-10 text-center text-slate-500">{busy ? "Loading…" : empty}</td></tr>}
+            {first && <tr><td colSpan={cols.length} className="empty-cell py-10 text-center text-slate-500">{busy ? "Loading…" : list?.q ? <>Nothing here fits “{list.q}”.{list.widen && <button type="button" className="btn-line btn-sm mx-auto mt-3 flex" onClick={list.widen} data-testid="look-in-all">Look in all of them</button>}</> : empty}</td></tr>}
           </tbody>
           {footer && !first && <tfoot>{footer}</tfoot>}
         </table>

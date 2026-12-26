@@ -48,7 +48,7 @@ def _deal(d):
     at = keys.index(d["stage"]) if d["stage"] in keys else -1
     return {**{k: d.get(k) for k in ("id", "code", "title", "deal_type", "property_id", "property_title", "stage", "expected_close", "agreed_value", "created_at", "closed_at")},
             "steps": [{"key": k, "label": text, "done": i < at or d["stage"] == "won", "current": i == at and d["stage"] != "won"} for i, (k, text) in enumerate(STEPS)],
-            "checklist": [{"item": c["item"], "done": c["done"]} for c in d.get("checklist", [])],
+            "checklist": [{"item": c["item"], "done": c["done"]} for c in d.get("checklist", []) if "commission" not in c["item"].lower()],
             "history": [{"at": h["at"], "event": h["customer"]} for h in d.get("history", []) if h.get("customer")][-12:]}
 
 

@@ -311,6 +311,22 @@ class TestTeam:
         assert all("works_on" in u for u in ok(a.get(f"{API}/users/lite")))
 
 
+def test_people_are_found_however_they_are_typed():
+    """Words in any order, from different columns; phone numbers in groups, with or without +91 or 0."""
+    a, nr, t = admin(), phone()[-10:], tag()
+    lead = ok(a.post(f"{API}/leads", json={"name": f"TEST_Meena {t} Sundaram", "phone": nr, "source": "phone", "interest": "buy", "preferred_locations": "Thindal"}))
+    for q in (f"sundaram {t}", f"{t} thindal", nr, f"{nr[:5]} {nr[5:]}", f"+91 {nr[:5]} {nr[5:]}", f"0{nr[:5]}-{nr[5:]}"):
+        assert [x["id"] for x in items(a, "/leads", q=q)] == [lead["id"]], q
+    assert not items(a, "/leads", q=f"{t} nowhere")
+    # every number is stored in one form, also on invoices and staff logins
+    i = ok(login("accountant").post(f"{API}/invoices", json={"type": "management", "customer_name": "TEST_ Shop", "customer_phone": f"{nr[:5]} {nr[5:]}",
+                                                              "lines": [{"description": "Fee", "qty": 1, "rate": 100}]}))
+    assert i["customer_phone"] == f"+91{nr}"
+    u = ok(a.post(f"{API}/users", json={"email": f"nr-{t}@example.com", "name": "TEST_ Number", "role": "auditor", "phone": nr}))
+    assert u["phone"] == f"+91{nr}" and a.patch(f"{API}/users/{u['id']}", json={"phone": "12"}).status_code == 422
+    ok(a.delete(f"{API}/users/{u['id']}"))
+
+
 def test_every_list_survives_odd_questions():
     """Strange pages, searches and dates never crash a screen."""
     a = admin()

@@ -16,7 +16,7 @@ const FIELDS = [{ name: "title", label: "What needs doing", required: true, full
 export default function Tasks() {
   const { can, user } = useAuth();
   const { refresh } = useCounts();
-  const { f, set, list } = useListPage("/tasks", { status: "open", mine: "", kind: "", q: "", open: "", new: "" }, { ui: ["open", "new"] });
+  const { f, set, list } = useListPage("/tasks", { status: "open", mine: "", kind: "", q: "", open: "", new: "" }, { ui: ["open", "new"], every: { status: "all" } });
   const again = () => { list.reload(); refresh(); };
   const done = (t) => act(async () => { await patch(`/tasks/${t.id}`, { status: t.status === "done" ? "open" : "done" }); again(); }, t.status === "done" ? "Open again" : "Done");
   return (

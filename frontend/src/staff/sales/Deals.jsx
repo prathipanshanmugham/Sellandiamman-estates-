@@ -13,7 +13,7 @@ export const OPEN = ["negotiation", "agreement", "closing", "disputed"];
 export default function Deals() {
   const nav = useNavigate();
   const { can, user } = useAuth();
-  const { f, set, list } = useListPage("/deals", { stage: "open", q: "", new: "" }, { ui: ["new"] });
+  const { f, set, list } = useListPage("/deals", { stage: "open", q: "", new: "" }, { ui: ["new"], every: { stage: "" } });
   const s = list.extra.stages || {};
   const sum = (stages, k) => stages.reduce((t, x) => t + (s[x]?.[k] || 0), 0);
   return (
@@ -24,7 +24,7 @@ export default function Deals() {
         <Kpi title="Value agreed so far" value={inrShort(sum(OPEN, "value"))} hint="Not our money" />
         <Kpi title="Commission expected" value={inrShort(sum(OPEN, "commission"))} hint="When they close" />
       </Kpis>
-      <Chips value={f.stage} onChange={(stage) => set({ stage })} testid="deal-stage" items={[["open", "Open", sum(OPEN, "n")], ...STAGES.map(([k, l]) => [k, l, s[k]?.n || 0])]} />
+      <Chips value={f.stage} onChange={(stage) => set({ stage })} testid="deal-stage" items={[["open", "Open", sum(OPEN, "n")], ...STAGES.map(([k, l]) => [k, l, s[k]?.n || 0]), ["", "All"]]} />
       <Filters><SearchBox value={f.q} onChange={(q) => set({ q })} placeholder="Deal, buyer, mobile or property" className="sm:!w-80" /></Filters>
       <DataTable list={list} testid="deals-table" to={(r) => `/erp/deals/${r.id}`} empty="No deals here." columns={[
         { key: "code", label: "Code", m: "top" }, { key: "title", label: "Deal", m: "title" }, { key: "deal_type", label: "Kind", render: (r) => label(r.deal_type) },

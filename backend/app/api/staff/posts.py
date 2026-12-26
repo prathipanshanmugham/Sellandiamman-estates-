@@ -12,7 +12,7 @@ from app.core.db import db
 from app.core.files import IMAGE_TYPES, save_upload
 from app.core.ids import new_id
 from app.core.paging import Page, find_page, paging
-from app.core.text import contains, given
+from app.core.text import given, search
 from app.services.posts import post_slug, posts_changed, reading_minutes, unique_slug
 
 router = APIRouter()
@@ -54,8 +54,7 @@ async def _post(pid):
 async def list_posts(q: Optional[str] = None, status: Optional[str] = None, category: Optional[str] = None, page: Page = Depends(paging),
                      user=Depends(require("cms", "r"))):
     f = {"deleted": {"$ne": True}, **given(status=status, category=category)}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("title", "excerpt", "tags")]
+    f = search(f, q, "title", "excerpt", "tags")
     return await find_page("posts", f, page, {"body": 0}, (("updated_at", -1),))
 
 

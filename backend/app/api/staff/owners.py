@@ -12,7 +12,7 @@ from app.core.db import db
 from app.core.errors import AlreadyThere
 from app.core.ids import new_id, next_code
 from app.core.paging import Page, find_page, paging
-from app.core.text import contains, given, normalize_phone
+from app.core.text import given, normalize_phone, search
 from app.services.customers import change_phone, link_customer
 from app.services.logins import UserIn, create_account, logins_for, may_manage_login
 
@@ -61,8 +61,7 @@ async def _free(phone, besides=None):
 async def list_owners(q: Optional[str] = None, kind: Optional[str] = None, sort: str = "recent", page: Page = Depends(paging),
                       user=Depends(require("owners", "r"))):
     f = {"deleted": {"$ne": True}, **given(kind=kind)}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("name", "phone", "code", "email", "representative_name")]
+    f = search(f, q, "name", "phone", "code", "email", "representative_name")
     out = await find_page("owners", f, page, {"notes": 0}, [("name", 1)] if sort == "name" else [("created_at", -1)])
     ids = [o["id"] for o in out["items"]]
     homes = {x["_id"]: x["n"] async for x in db.properties.aggregate([{"$match": {"owner_id": {"$in": ids}, "deleted": {"$ne": True}}},

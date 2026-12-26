@@ -9,6 +9,7 @@ import httpx
 from fastapi import Request
 from fastapi.routing import APIRoute
 
+from app.ai.answers import MAX_TEXT, ToolError
 from app.ai.catalogue import CODE_FIELDS, RECORD_TYPES, SEARCHABLE, UUID_RE
 from app.api.staff.reports import REPORTS, may_download
 from app.core.access import can
@@ -20,11 +21,6 @@ from app.core.security import client_ip
 from app.core.settings import get_settings
 
 APP_NAME = "Sellandiamman Estates"
-MAX_TEXT = 60000
-
-
-class ToolError(Exception):
-    pass
 
 
 class Ctx:
@@ -175,7 +171,10 @@ def _model_fields(route):
 
 
 def _query_params(route):
-    return [p.name for p in route.dependant.query_params] if route else []
+    """What the list can be asked for, with the page and its size, which all lists share as one part."""
+    def names(part):
+        return [p.name for p in part.query_params] + [n for x in part.dependencies for n in names(x)]
+    return list(dict.fromkeys(names(route.dependant))) if route else []
 
 
 async def t_whoami(ctx: Ctx, a):

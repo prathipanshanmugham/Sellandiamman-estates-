@@ -29,9 +29,27 @@ def normalize_phone(raw: str) -> str:
     raise HTTPException(422, "Enter a valid 10-digit Indian mobile number, or + and the country code for a number abroad")
 
 
+def tidy_phones(data, *keys):
+    """The phone numbers that were sent, in the stored form; an emptied one becomes None."""
+    for k in keys:
+        if k in data:
+            data[k] = normalize_phone(data[k]) if data[k] else None
+    return data
+
+
 def contains(q, length=60):
     """Case-insensitive 'contains' search on what someone typed (never read as a pattern)."""
     return {"$regex": re.escape(str(q).strip()[:length]), "$options": "i"}
+
+
+def search(f, q, *fields):
+    """Narrows a filter to records in which every word typed is found in one of these fields, in any order.
+    A phone number is found however it is written: 98765 43210 or +91 98765-43210."""
+    q = str(q or "").strip()[:80]
+    number = re.fullmatch(r"(?:\+?91|0)?(\d{4,12})", re.sub(r"[\s\-().]", "", q))
+    words = [q] if number else [w for w in q.split() if re.search(r"\w", w)][:6]
+    every = [{"$or": [{k: {"$regex": number.group(1)} if number and k.endswith("phone") else contains(w)} for k in fields]} for w in words]
+    return {**f, "$and": [*f.get("$and", []), *every]} if every else f
 
 
 def same_text(value):

@@ -16,7 +16,7 @@ from app.core.text import DATE, given
 from app.domain.money import r2
 from app.domain.stays import BOOK_AHEAD_DAYS, LIVE, PLATFORMS, each_night, pricing_of
 from app.services.channels import platform_label, safe_url, sync_channel
-from app.services.stays import quote_stay
+from app.services.stays import quote_stay, taken_by
 
 router = APIRouter()
 
@@ -257,7 +257,8 @@ async def quote(body: QuoteIn, user=Depends(require("shortstay", "r"))):
     p = await _unit(user, body.property_id)
     if body.check_out > body.check_in:
         _dates(body.check_in, body.check_out)
-    return await quote_stay(p, body.check_in, body.check_out, body.guests, body.platform)
+    q = await quote_stay(p, body.check_in, body.check_out, body.guests, body.platform)
+    return {**q, "taken": await taken_by(p["id"], body.check_in, body.check_out)}
 
 
 # ---------------- Calendar and performance ----------------

@@ -79,7 +79,7 @@ function NewInvoice({ onClose, onDone }) {
 export default function Invoices() {
   const { can } = useAuth();
   const { refresh } = useCounts();
-  const { f, set, list } = useListPage("/invoices", { status: "open", type: "", q: "", frm: "", to: "", open: "", new: "", tab: "" }, { ui: ["open", "new", "tab"] });
+  const { f, set, list } = useListPage("/invoices", { status: "open", type: "", q: "", frm: "", to: "", open: "", new: "", tab: "" }, { ui: ["open", "new", "tab"], every: { status: "all" } });
   const again = () => { list.reload(); refresh(); };
   useEffect(() => { if (f.tab) set({ tab: "" }); }, [f.tab, set]); // old links named a tab
   return (

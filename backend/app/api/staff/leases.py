@@ -15,7 +15,7 @@ from app.core.db import db
 from app.core.ids import new_id, next_code
 from app.core.once import one_at_a_time, only_once
 from app.core.paging import Page, find_page, paging
-from app.core.text import DATE, MONTH, contains, given, normalize_phone
+from app.core.text import DATE, MONTH, given, normalize_phone, search
 from app.documents.receipts import rent_receipt_pdf_bytes
 from app.domain.money import r2, rupees
 from app.domain.rent import PAY_METHODS, build_schedule, cut_schedule, join_schedules, months_of, period_text, rent_position
@@ -127,8 +127,7 @@ async def list_leases(status: Optional[str] = None, q: Optional[str] = None, pro
     """status: active, ending, expired, ended, arrears, or deposit (ended, deposit still held)."""
     today, mine = today_str(), scope(user, "leases")
     f = {**mine, **given(property_id=property_id, owner_id=owner_id), **(_state(status, today) if status in STATES else {})}
-    if q:
-        f["$or"] = [{k: contains(q)} for k in ("code", "tenant_name", "tenant_phone", "property_title", "property_code")]
+    f = search(f, q, "code", "tenant_name", "tenant_phone", "property_title", "property_code")
     order = {"tenant": [("tenant_name", 1)], "arrears": [("unpaid_from", 1)], "new": [("start_date", -1)]}.get(sort, [("status", 1), ("end_date", 1)])
     out = await find_page("leases", f, page, {"handovers": 0, "issues": 0, "notes": 0}, order)
     numbers = await asyncio.gather(*(db.leases.count_documents({**mine, **_state(s, today)}) for s in STATES))

@@ -10,7 +10,7 @@ from app.core.clock import now_iso
 from app.core.db import db
 from app.core.ids import new_id
 from app.core.roles import PORTAL_ROLES
-from app.core.text import normalize_phone, same_text
+from app.core.text import same_text, tidy_phones
 from app.services import catalogue
 from app.services.places import all_places, ensure_city, ensure_place, place_slug, place_tree, places_changed
 
@@ -44,13 +44,6 @@ class BranchIn(BranchPatch):
     active: bool = True
 
 
-def _phones(data):
-    for k in ("phone", "whatsapp"):
-        if data.get(k):
-            data[k] = normalize_phone(data[k])
-    return data
-
-
 async def _only_head_office(bid):
     await db.branches.update_many({"id": {"$ne": bid}, "is_head_office": True}, {"$set": {"is_head_office": False}})
 
@@ -71,7 +64,7 @@ async def branches(user=Depends(staff_user)):
 async def new_branch(body: BranchIn, user=Depends(require("settings", "w"))):
     if await db.branches.find_one({"name": same_text(body.name)}):
         raise HTTPException(409, "A branch with this name already exists")
-    data = _phones(body.model_dump(exclude={"move_to"}))
+    data = tidy_phones(body.model_dump(exclude={"move_to"}), "phone", "whatsapp")
     bid = f"br-{place_slug(body.name)}"
     if await db.branches.find_one({"id": bid}):
         bid = f"{bid}-{new_id()[:4]}"
@@ -114,7 +107,7 @@ async def edit_branch(bid: str, body: BranchPatch, user=Depends(require("setting
     b = await db.branches.find_one({"id": bid}, {"_id": 0})
     if not b:
         raise HTTPException(404, "Branch not found")
-    upd = _phones(body.model_dump(exclude_unset=True, exclude={"move_to"}))
+    upd = tidy_phones(body.model_dump(exclude_unset=True, exclude={"move_to"}), "phone", "whatsapp")
     for k in ("name", "city", "active", "is_head_office"):
         if k in upd and upd[k] in (None, ""):
             del upd[k]

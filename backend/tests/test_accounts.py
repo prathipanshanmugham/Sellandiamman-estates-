@@ -123,7 +123,7 @@ class TestCustomerDoors:
 
     def test_staff_create_a_tenant_login_from_the_customer(self):
         a = admin()
-        ls = next(x for x in items(a, "/leases") if x.get("customer_id") and x["tenant_name"] == "Sri Murugan Traders")
+        ls = make_lease()
         c = ok(a.get(f"{API}/customers/{ls['customer_id']}"))
         kinds = {t["type"]: t["ok"] for t in c["login_types"]}
         assert kinds["tenant"] is True and kinds["buyer"] is True

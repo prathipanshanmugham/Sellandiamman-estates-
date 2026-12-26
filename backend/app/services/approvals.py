@@ -7,7 +7,7 @@ from app.core.ids import new_id
 from app.core.notify import notify_roles
 
 # kind: (area, right needed to decide, title of the notification)
-KINDS = {"commission_change": ("deals", "a", "commission change"), "ledger_reversal": ("finance", "a", "taking a posting back"),
+KINDS = {"commission_change": ("deals", "a", "commission change"), "ledger_reversal": ("finance", "a", "taking an entry back"),
          "credit_note": ("finance", "a", "credit note / refund"), "booking_refund": ("shortstay", "a", "guest refund")}
 
 

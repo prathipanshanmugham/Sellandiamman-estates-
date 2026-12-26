@@ -9,7 +9,7 @@ from app.core.clock import days_between, now_iso, today_str
 from app.core.db import db
 from app.core.paging import Page, find_page, paging
 from app.core.settings import get_settings_cached
-from app.core.text import DATE, contains, given
+from app.core.text import DATE, given, search
 from app.domain.money import rupees
 from app.domain.stays import PLATFORMS
 from app.services import stays as S
@@ -75,9 +75,7 @@ async def list_bookings(status: Optional[str] = None, property_id: Optional[str]
     f = {**base, **(groups.get(status) or ({"status": status} if status else {})), **given(property_id=property_id, platform=platform)}
     if frm or to:
         f.setdefault("check_in", {}).update(days_between(frm, to))
-    if q:
-        text = [{k: contains(q)} for k in ("code", "guest_name", "property_title", "source_ref", *(["guest_phone"] if can(user, "shortstay", "w") else []))]
-        f = {"$and": [f, {"$or": text}]}
+    f = search(f, q, "code", "guest_name", "property_title", "source_ref", *(["guest_phone"] if can(user, "shortstay", "w") else []))
     first = 1 if status in ("upcoming", "arriving", "staying", "leaving", "requested") else -1
     out = await find_page("bookings", f, page, {"issues": 0}, (("check_in", first), ("created_at", -1)))
     counts = {k: await db.bookings.count_documents({**base, **groups[k]}) for k in ("upcoming", "staying", "arriving", "leaving", "requested", "conflict",
@@ -124,7 +122,7 @@ async def cancel_booking(bid: str, body: CancelBookingIn, user=Depends(require("
         raise HTTPException(422, "That is more than the booking was worth")
     needs = ((await get_settings_cached()).get("approvals") or {}).get("refunds", True)
     if body.refund_amount > 0 and needs and not can(user, "shortstay", "a"):
-        return await ask_approval("booking_refund", "booking", bid, f"{b['code']}: cancel with refund {rupees(body.refund_amount)}",
+        return await ask_approval("booking_refund", "booking", bid, f"Booking {b['code']}: cancel it and give back {rupees(body.refund_amount)}",
                                   body.model_dump(), user, body.reason)
     return await S.apply_booking_cancel(b, body.model_dump(), user)
 

@@ -11,7 +11,7 @@ from app.core.db import db
 from app.core.notify import notify
 from app.core.paging import Page, find_page, paging
 from app.core.roles import PORTAL_ROLES
-from app.core.text import DATE, contains, given
+from app.core.text import DATE, given, search
 from app.domain.tickets import ACTIVE, FLOW, SLA, SOON, STATUS_WORDS, STATUSES, TICKET_TYPES, cat_label
 from app.services.rent import lease_or_404
 from app.services.tickets import (
@@ -103,8 +103,7 @@ async def list_tickets(status: Optional[str] = None, category: Optional[str] = N
     at = now_iso()
     f = {**scope(user, "maintenance"), **(_groups(at).get(status) or ({"status": status} if status else {}))}
     f.update(given(category=category, property_id=property_id, assigned_to=user["id"] if mine else None))
-    if q:
-        f["$or"] = [{k: contains(q, 40)} for k in ("title", "code", "property_title", "raised_by.name")]
+    f = search(f, q, "title", "code", "property_title", "raised_by.name")
     out = await find_page("tickets", f, page, {"messages": 0}, (("last_message_at", -1),))
     return {**out, "items": [_flags(t, at) for t in out["items"]]}
 
