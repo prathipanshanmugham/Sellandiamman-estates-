@@ -1,4 +1,88 @@
-# What's new – 6 Nov 2026
+# What's new: the whole app rebuilt (27 December 2026, version 2026.12.1)
+
+Server, staff app, portals and website were gone through line by line, taken apart and put together again. Everything you
+asked for before is still there, at the same addresses, with the same logins. More than 160 faults are fixed.
+
+## Money and rent that were wrong, and are right now
+- **Late rent reaches the owner.** Rent that came in after a month was settled was never paid out. Everything received and not
+  yet paid out now goes into the next statement, and a settled statement never changes.
+- **Costs paid from an owner's money are taken off** the payout. A month with more repairs than rent is carried forward.
+- **First and last month by the day.** A lease from the 15th charged two full months too much over the year. A lease that
+  has ended stops adding rent, and what is still open can be collected.
+- **Rent paid for days after a tenant left** can be given back. It first covers months that are still open, the rest goes to
+  the tenant, and the owner's next statement takes it off. The to-do list names the tenants who still get money back.
+- **Nothing is saved twice** by a double click, a lost connection or two people at the same time: rent, bills, payments,
+  payouts, bookings, new records.
+- **Reversals undo what they reverse** (the invoice, the rent, the expense), and need a second person. What the old version
+  took back only in the ledger is put right by the update: that month, bill or invoice shows as unpaid again.
+- A repair is paid by who owned the home on that day, also when the home has another owner by now.
+- **Days are days in India.** Work done between midnight and 5:30 used to land on the day before, sometimes the month before.
+- Company figures: expenses that were reversed no longer count, commission counts without the partner's share, and the
+  dashboard, the company health page and the reports now use the same figures.
+- Investors: value and returns no longer jump when someone else invests or leaves; a statement to a past date shows that date.
+
+## Work that got stuck, and no longer does
+- One **to-do list** for each person, with what is late, waiting or new. The menu follows the work: Today, Sales, Properties,
+  Rentals, Care, Short stays, Money, Website, Company, each with its number.
+- Enquiries: a note no longer wipes the next call; a second enquiry from the same number is shown to the agent; imports land
+  in the right branch; budgets are compared with the real price, also for prices per sq.ft, cent or acre.
+- Properties: a rejected check, an ended authorisation or a letting takes the listing off the website by itself.
+- Deals: one accepted offer at a time, the property follows the deal, partners' shares can be paid, a closed rental opens the
+  lease.
+- Repairs and requests stay in step: cancelling one side no longer leaves the other open for ever.
+- Short stays: dates of a direct booking can be changed; no-shows and cancelled stays with a charge can be settled; one empty
+  answer from a platform no longer cancels all its bookings; a cancelled booking that comes back blocks the dates again.
+- Employees can make customer logins. One person can be tenant and owner with the same email. An invitation that went to a
+  wrong address can be taken back.
+- **Search finds it**: words in any order, a phone number typed as 98765 43210 or +91 98765-43210. When nothing fits in the
+  group you are looking at, one tap looks in all of them.
+- **Tamil everywhere.** An agreement with a Tamil title could not be downloaded. Lists for Excel now show Tamil names as they
+  are, and imports read every form in which Excel saves a list (they also read the address, company, notes and language now).
+- When a lease ends, the home waits under "To publish" instead of staying "Sold or let".
+- AI agents read lists of any length. They were told "50" when there were more. A branch can be given by its name, and what
+  they write a little wrong is understood or explained.
+- A record cannot point at a branch, a person, an owner or a customer that does not exist.
+- Messages, reminders and refusals are in everyday words, with dates such as 5 Jan 2027, 4:00 pm.
+
+## Safer
+- The website no longer gives away the price of a "price on request" home, the exact spot of a property, or the place where a
+  photo was taken. A stranger typing someone's phone number can no longer get that person's login link.
+- Once a password is set, links that were sent before stop working. Buyers do not see what we earn on a deal.
+- Customers no longer see notes meant for staff. Branch staff see only their branch in documents, tasks and reports.
+- Outdated building blocks of the website were replaced: 142 known faults in them before, 2 now (both only used while building,
+  never on the live site).
+
+## Faster
+- Lists come page by page. With a large test company (thousands of records) the lists of the staff app answer three to ten
+  times faster and send 95% less data; the company health page went from one second to a blink.
+- Every page is its own small file, photos are sent in the size of the screen, and phone photos are made smaller before they
+  are sent.
+- Website pages arrive with their content already in them.
+
+## Website
+- New throughout: search with filters in the address (send a search to someone), map, photos to swipe and see full screen,
+  the exact price of a stay for the chosen dates, a page for every town, saved homes side by side, one simple contact form.
+- "List your property" sends the details first and then the photos one by one; what fails can be sent again.
+- Legal pages are real text now, to be changed in the website editor. **Have a lawyer read them.**
+- Customer login in the header, staff sign-in in the footer.
+
+## Portals
+- One look for tenants, owners, buyers and investors, opening on what needs doing: rent to pay, a statement, the next step.
+- A tenant can pay everything that is due in one go, sees when a payment is being checked, and is told when it is confirmed.
+- Add the page to the home screen: the icon opens the customer's page (or the staff app for staff).
+
+## For whoever works on the code
+- `backend/app` in clear layers and `frontend/src` in site, signin, portal, staff and shared; see the README.
+- 237 tests on a real database, and a recorder that goes through every page as every kind of person and reports what fails.
+- Tens of thousands of random changes were sent to the server, by several people at once and through the AI agents' door.
+  Nothing broke, and every balance, receipt, deposit, night and ledger entry still added up afterwards.
+- One odd record in the older data cannot stop the app from starting after the update; `/api/health` names what is left.
+- 40 unused packages, 41 unused components and a 4,700-line second copy of the server's rules for the preview are gone.
+
+After the update, stays that the old version had already settled wait once more in the owner's next statement: leave out the
+ones you have paid by hand.
+
+# Earlier: 6 November 2026
 
 ## Home-screen app all white
 - The installed web app (Add to Home Screen / Install app) is white throughout: the SA mark on a solid white icon with
@@ -17,7 +101,7 @@
 - Text in fields is 16 px on every touch screen, so phones don't zoom in when a field is tapped (also sideways and
   on tablets). Small print raised to at least 10.5 px.
 
-# What's new – Round 6 (5 Nov 2026)
+# Earlier: round 6 (5 Nov 2026)
 
 ## AI agents & MCP
 - New screen **Team & admin → AI agents & MCP**. Make an agent for a job (business analyst, sales assistant, rent &
@@ -35,7 +119,7 @@
 - Ready-made requests in Claude: daily brief, lead follow-ups, rent collections list, service desk check, short stays
   this week. Details in `docs/AI_AGENTS.md`.
 
-# What's new – Round 5 (5 Nov 2026)
+# Earlier: round 5 (5 Nov 2026)
 
 ## Cleaner on phones
 - **Lists in the staff app** (leads, properties, customers, leases, invoices, service requests, deals, investors,
@@ -59,7 +143,7 @@
 - The **app icons** (iPhone / Android home screen, installed app) are the SA mark on **white**.
 - Icon links carry `?v=2`, so browsers pick up the new icons straight away.
 
-# What's new – Round 4 (21 Oct 2026)
+# Earlier: round 4 (21 Oct 2026)
 
 ## New logo, everywhere
 - The supplied artwork rebuilt as clean vector: grey **S**, red **A** chevron, the **SELLANDIAMMAN** wordmark traced
@@ -126,7 +210,7 @@
 2. Fill in **Settings → Rent collection account**.
 3. Give tenants, owners and buyers their logins.
 
-# What's new – Round 3 (21 Oct 2026)
+# Earlier: round 3 (21 Oct 2026)
 
 ## Five branches
 - Perundurai (head office), Erode, Kadambur, Sathyamangalam and Namakkal. Every lead, customer, property, deal, lease,
@@ -207,7 +291,7 @@
 
 ---
 
-# What's new – Round 2 (17 Oct 2026)
+# Earlier: round 2 (17 Oct 2026)
 
 ## Your logo, everywhere
 - The SA mark is rebuilt as sharp vector artwork from the logo you sent (same grey, #96979B) and used in the website

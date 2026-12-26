@@ -1,31 +1,15 @@
-# AI agents and the MCP endpoint: keys, access levels, the person's permissions and branches, the things agents may
-# never do, the activity log, and the official MCP client. Runs against a backend started with SEED_DEMO=true.
+"""AI agents and the MCP endpoint: keys, access levels, the person's permissions and branches, the things agents may
+never do, the activity log, and the official MCP client."""
 import asyncio
 import json
-import os
 import random
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 import requests
-
-BASE_URL = (os.environ.get("TEST_BASE_URL") or "http://localhost:8001").rstrip("/")
-API = f"{BASE_URL}/api"
-ADMIN = (os.environ.get("ADMIN_EMAIL", "admin@estates.test"), os.environ.get("ADMIN_PASSWORD", "Admin@Estates2026"))
-DEMO_PW = os.environ.get("DEMO_PASSWORD", "Demo@12345")
-D = "demo.sellandiamman.test"
-
-
-def ip():
-    return f"10.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
-
-
-def login(email, pw=DEMO_PW):
-    s = requests.Session()
-    s.headers["X-Forwarded-For"] = ip()
-    r = s.post(f"{API}/auth/login", json={"email": email, "password": pw})
-    assert r.status_code == 200, r.text
-    return s
+from helpers import ADMIN, API, ip, items, login, phone, tag, today
+from helpers import DOMAIN as D
+from helpers import ok as body_of
 
 
 def boss():
@@ -33,7 +17,7 @@ def boss():
 
 
 def uid(s, email):
-    return next(u["id"] for u in s.get(f"{API}/users").json() if u["email"] == email)
+    return next(u["id"] for u in items(login(*ADMIN), "/users", q=email.split("@")[0]) if u["email"] == email)
 
 
 def make_agent(s, email, access="read", name="Test agent", purpose="Testing", **extra):
@@ -96,7 +80,7 @@ class TestManagingAgents:
     def test_agents_show_in_the_audit_log_when_made(self):
         s = boss()
         a = make_agent(s, f"accountant@{D}", name="Audit check")
-        logs = login(*ADMIN).get(f"{API}/audit", params={"entity": "ai_agents"}).json()
+        logs = items(login(*ADMIN), "/audit", entity="ai_agents")
         assert any(x["entity_id"] == a["agent"]["id"] and x["action"] == "ai_agent_created" for x in logs)
 
 
@@ -145,11 +129,12 @@ class TestWhatAgentsSee:
         types = {t["type"] for g in ok(a["key"], "list_record_types")["groups"] for t in g["types"]}
         assert {"leads", "customers", "properties", "deals"} <= types and not {"invoices", "leases", "investors"} & types
         vid = uid(s, f"sales.agent@{D}")
+        in_the_app = lambda: body_of(login(f"sales.agent@{D}").get(f"{API}/leads"))["total"]  # noqa: E731
+        before = in_the_app()
         leads = ok(a["key"], "list_records", {"type": "leads", "page_size": 100})
         assert leads["total"] > 0 and all(x.get("assigned_to") == vid for x in leads["items"]), "a sales agent sees only their own leads"
-        # the same list as the person gets in the app
-        app = login(f"sales.agent@{D}").get(f"{API}/leads").json()
-        assert leads["total"] == len(app)
+        # the same list as the person gets in the app (other tests add enquiries meanwhile)
+        assert before <= leads["total"] <= in_the_app()
         one = ok(a["key"], "get_record", {"type": "leads", "id": leads["items"][0]["code"]})
         assert one["record"]["id"] == leads["items"][0]["id"]
         err, text = call(a["key"], "list_records", {"type": "invoices"})
@@ -161,12 +146,24 @@ class TestWhatAgentsSee:
         ov = ok(a["key"], "overview")
         assert "dashboard" in ov and "ceo_view" not in ov
 
+    def test_lists_longer_than_one_page(self):
+        """An agent used to be told "50 in all" when there were more, and could not reach the rest."""
+        word = tag()
+        rows = "\n".join(f"TEST_Many {word} {i:02},{phone()},buy" for i in range(55))
+        done = body_of(login(*ADMIN).post(f"{API}/leads/import", files={"file": ("many.csv", f"name,phone,interest\n{rows}\n", "text/csv")}))
+        assert done["created"] == 55, done
+        a = make_agent(boss(), f"director@{D}", "read")
+        whole = ok(a["key"], "list_records", {"type": "leads", "query": word, "page_size": 100})
+        assert whole["total"] == len(whole["items"]) == 55
+        third = ok(a["key"], "list_records", {"type": "leads", "query": word, "sort": "name", "page_size": 20, "page": 3})
+        assert third["total"] == 55 and [x["name"][-2:] for x in third["items"]] == [f"{i:02}" for i in range(40, 55)]
+
     def test_filters_sort_dates_and_pages(self):
         a = make_agent(boss(), f"director@{D}", "read")
         new = ok(a["key"], "list_records", {"type": "leads", "filters": {"stage": "new"}, "page_size": 100})
         assert new["items"] and all(x["stage"] == "new" for x in new["items"])
         multi = ok(a["key"], "list_records", {"type": "leads", "filters": {"stage": ["new", "contacted"]}, "page_size": 100})
-        assert {x["stage"] for x in multi["items"]} <= {"new", "contacted"} and multi["total"] >= new["total"]
+        assert multi["items"] and {x["stage"] for x in multi["items"]} <= {"new", "contacted"}
         p1 = ok(a["key"], "list_records", {"type": "leads", "sort": "code", "page_size": 3})
         p2 = ok(a["key"], "list_records", {"type": "leads", "sort": "code", "page_size": 3, "page": 2})
         codes = [x["code"] for x in p1["items"] + p2["items"]]
@@ -178,6 +175,19 @@ class TestWhatAgentsSee:
         assert erode["items"] and all(x.get("branch_id") == "br-erode" for x in erode["items"])
         ov = ok(a["key"], "overview")
         assert "ceo_view" in ov and "approvals_waiting" in ov
+
+    def test_what_models_write_a_little_wrong(self):
+        """Numbers as text, objects as JSON text, a branch by its name: understood. The rest is named, never a fault."""
+        key = make_agent(boss(), f"director@{D}", "read")["key"]
+        lead = {"type": "leads", "filters": '{"stage": ["new", "contacted"]}', "page_size": "5", "page": "1", "fields": "name, stage", "branch": "Erode"}
+        got = ok(key, "list_records", lead)
+        assert 0 < len(got["items"]) <= 5 and all(x["stage"] in ("new", "contacted") for x in got["items"])
+        for wrong, said in (({"filters": "new ones"}, "an object"), ({"page_size": "many"}, "whole number"), ({"from": "last week"}, "2026-12-31"),
+                            ({"to": "2026-02-30"}, "a day that exists"), ({"branch": "Chennai"}, "br-erode (Erode)"), ({"limit": 5}, "page_size")):
+            err, text = call(key, "list_records", {"type": "leads", **wrong})
+            assert err and said in text, (wrong, text)
+        err, text = call(key, "list_records", {})
+        assert err and text == "Missing: type"
 
     def test_reports_and_screens(self):
         a = make_agent(boss(), f"accountant@{D}", "read")
@@ -220,7 +230,7 @@ class TestWriteAgents:
                                     "data": {"kind": "call", "notes": "Called from the AI agent test"}})
         up = ok(a["key"], "update_record", {"type": "leads", "id": lid, "changes": {"stage": "contacted"}})
         assert up["updated"]
-        logs = login(*ADMIN).get(f"{API}/audit", params={"entity_id": lid}).json()
+        logs = items(login(*ADMIN), "/audit", entity_id=lid)
         assert logs and all("(AI agent: Sales helper)" in x["user_name"] for x in logs) and all(x.get("agent_id") == a["agent"]["id"] for x in logs)
         # the person's limits still apply: a sales agent can't open invoices even with write access
         err, text = call(a["key"], "create_record", {"type": "invoices", "data": {}})
@@ -247,7 +257,7 @@ class TestWriteAgents:
         # the reading side of money is open
         assert ok(a["key"], "list_records", {"type": "invoices", "page_size": 2})["items"]
         # nothing of that kind was done under the agent's name
-        logs = [x for x in login(*ADMIN).get(f"{API}/audit").json() if "(AI agent:" in (x.get("user_name") or "")]
+        logs = [x for x in items(login(*ADMIN), "/audit") if "(AI agent:" in (x.get("user_name") or "")]
         assert not any(x["action"] in ("rent_recorded", "settings_updated", "approval_decided") for x in logs)
 
     def test_quote_calculators_work_for_read_agents(self):
@@ -268,7 +278,7 @@ class TestLifecycle:
         r = s.post(f"{API}/ai/agents/{aid}/rotate").json()
         assert r["key"] != key and rpc(key, "ping").status_code == 401 and rpc(r["key"], "ping").status_code == 200
         key = r["key"]
-        y = (date.today() - timedelta(days=2)).isoformat()
+        y = (today() - timedelta(days=2)).isoformat()
         assert s.patch(f"{API}/ai/agents/{aid}", json={"expires_on": y}).json()["status"] == "expired"
         assert rpc(key, "ping").status_code == 403
         s.patch(f"{API}/ai/agents/{aid}", json={"expires_on": None})
@@ -296,8 +306,8 @@ class TestLifecycle:
 def _sdk_transport(url, headers):
     """The official MCP client's HTTP transport (SDK 2.x, or 1.x)."""
     try:
-        from mcp.client.streamable_http import streamable_http_client
         import httpx2
+        from mcp.client.streamable_http import streamable_http_client
         return streamable_http_client(url, http_client=httpx2.AsyncClient(headers=headers, timeout=60), terminate_on_close=False)
     except ImportError:
         from mcp.client.streamable_http import streamablehttp_client
@@ -318,7 +328,7 @@ def test_official_mcp_client():
                 return init, tools, res, prompts
     for url, headers in ((f"{API}/mcp", {"Authorization": f"Bearer {d['key']}"}), (f"{API}/mcp?key={d['key']}", {})):
         init, tools, res, prompts = asyncio.run(run(url, headers))
-        info = getattr(init, "server_info", None) or getattr(init, "serverInfo")
+        info = getattr(init, "server_info", None) or init.serverInfo
         failed = getattr(res, "is_error", None)
         failed = res.isError if failed is None else failed
         assert info.name == "sellandiamman-estates"

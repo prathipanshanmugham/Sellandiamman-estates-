@@ -9,7 +9,7 @@ The same design as Sellandiamman Power Infra's *AI agents & MCP* and Traders' *A
 
 ## Set one up
 
-1. Sign in as the director or a super admin and open **Team & admin → AI agents & MCP** (`/erp/ai-agents`). The
+1. Sign in as the director or a super admin and open **Company → AI agents** (`/erp/ai-agents`). The
    auditor can look but not change anything.
 2. **New agent**: pick a job (business analyst, sales assistant, rent & collections, property care desk, short-stay desk,
    listings assistant, or your own), choose whose login it works as, and choose **Read only** or **Read & write**. An
@@ -33,7 +33,7 @@ The same design as Sellandiamman Power Infra's *AI agents & MCP* and Traders' *A
   records and act on them: log a call on a lead, book a site visit, share listings, convert a lead to a deal, reply to a
   service request, raise a work order, add a tenant bill, check a guest in, add a task. The usual numbering, branch,
   matching and notifications apply.
-- Whatever the role, an agent **never** (`core.agent_blocked`):
+- Whatever the role, an agent **never** (`agent_blocked` in `backend/app/core/agents.py`):
   - deletes anything;
   - decides approvals, verifies or features a listing, finalises or marks an agreement signed;
   - records money coming in or going out: rent, deposits, invoice payments, credit notes, bill payments and waivers,
@@ -67,9 +67,9 @@ Ready-made prompts: *Daily brief*, *Lead follow-ups*, *Rent collections list*, *
 ## How it works
 
 - `POST /api/mcp`: JSON-RPC 2.0 over Streamable HTTP, plain JSON answers, no session (`GET` answers 405). Protocol
-  versions 2025-06-18, 2025-03-26 and 2024-11-05. Code: `backend/routes_ai.py`.
+  versions 2025-06-18, 2025-03-26 and 2024-11-05. Code: `backend/app/ai/`.
 - Each tool call runs as an ordinary request inside the server, signed with a two-minute token for the agent
-  (`core.make_agent_token`), so the same permission checks, branch limits and audit trail apply as in the app. The
+  (`make_agent_token` in `backend/app/core/agents.py`), so the same permission checks, branch limits and audit trail apply as in the app. The
   token is never handed out, and the key itself never works as a sign-in.
 - Collections: `ai_agents` (key hash, prefix, version, who it works as, access, status, last use) and `ai_agent_calls`
   (tool, arguments with secrets masked, result, time, IP).
