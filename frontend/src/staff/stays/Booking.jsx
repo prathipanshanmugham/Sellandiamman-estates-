@@ -8,7 +8,7 @@ import { addDays, fmtDate, fmtDateTime, fmtDay, inr, label, options, phoneText, 
 import { useDebounced, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Do, Facts, History, Load, Modal, More } from "../../shared/view";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { Platform, StayBadge } from "./parts";
 
 const known = (name) => (name?.startsWith("Guest via") ? "" : name);

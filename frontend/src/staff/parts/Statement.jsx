@@ -3,22 +3,11 @@ import { useState } from "react";
 import { FileDown } from "lucide-react";
 import { openFile, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
-import { fmtDate, fmtMonth, inr, label } from "../../shared/format";
+import { fmtDate, fmtMonth, inr } from "../../shared/format";
 import { useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
-import { Badge, Do, Load } from "../../shared/view";
-
-const MINUS = ["repair", "expense"];
-export const payoutState = (s) => ({ pending_manual_transfer: "To be paid", paid: `Paid${s.paid_on ? ` ${fmtDate(s.paid_on)}` : ""}`, carried_forward: "Carried to the next one", nothing_due: "Nothing to pay" })[s.payout_status] || label(s.payout_status);
-export const PayoutBadge = ({ s }) => <Badge v={s.payout_status} text={payoutState(s)} />;
-
-export function Sums({ s }) {
-  const rows = [["Rent received", s.rent_collected], ["Our fee", -s.management_fee], ["Bills collected for them", s.charges_collected], ["Short stays, their share", s.stay_income], ["Repairs", -s.expenses], ["Costs paid from their money", -s.owner_paid], ["Left over from the last statement", s.brought_forward]].filter(([, v]) => v);
-  return (
-    <dl className="text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b border-slate-100 py-1.5"><dt className="text-slate-600">{k}</dt><dd className="tabular">{v < 0 ? `− ${inr(-v)}` : inr(v)}</dd></div>)}
-      <div className="flex justify-between gap-3 pt-2 font-semibold"><dt>{s.net_payable < 0 ? "They owe us" : "To pay the owner"}</dt><dd className="tabular" data-testid="statement-net">{inr(Math.abs(s.net_payable))}</dd></div></dl>
-  );
-}
+import { MINUS, PayoutBadge, StatementLines, Sums } from "../../shared/statement";
+import { Do, Load } from "../../shared/view";
 
 /** ownerId and month; onDone after it was settled. */
 export function OwnerStatement({ ownerId, ownerName, month, onDone }) {
@@ -43,10 +32,7 @@ export function OwnerStatement({ ownerId, ownerName, month, onDone }) {
       return (
         <div className="space-y-4" data-testid="owner-statement">
           {s.settled && <p className="flex flex-wrap items-center gap-2 text-sm"><PayoutBadge s={s.settled} />{s.settled.code}, settled {fmtDate(s.settled.created_at)} by {s.settled.by_name}{s.settled.payout_reference && `, ref ${s.settled.payout_reference}`}</p>}
-          {s.lines.length > 0 && <ul className="divide-y divide-slate-100 rounded-sm border border-slate-200 px-3">{s.lines.map((x) => (
-            <li key={x.id} className={`flex items-start gap-3 py-2 text-sm ${out.includes(x.id) ? "opacity-50" : ""}`}>
-              {!s.settled && w && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={!out.includes(x.id)} onChange={() => flip(x.id)} aria-label={`Include ${x.text}`} />}
-              <span className="min-w-0 flex-1"><span className="block break-words">{x.text}</span><span className="block text-xs text-slate-500">{fmtDate(x.date)}{x.property ? ` · ${x.property}` : ""}{x.fee ? ` · our fee ${inr(x.fee)}` : ""}</span></span><span className="shrink-0 tabular">{MINUS.includes(x.kind) ? `− ${inr(x.amount)}` : inr(x.amount)}</span></li>))}</ul>}
+          {s.lines.length > 0 && <StatementLines lines={s.lines} faded={(x) => out.includes(x.id)} mark={!s.settled && w ? (x) => <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={!out.includes(x.id)} onChange={() => flip(x.id)} aria-label={`Include ${x.text}`} /> : undefined} />}
           {!s.settled && w && s.lines.length > 1 && <p className="hint">Take the tick off to keep a line for the next statement, for example when it was already paid by hand.</p>}
           <Sums s={now} />
           <div className="flex flex-wrap gap-2">

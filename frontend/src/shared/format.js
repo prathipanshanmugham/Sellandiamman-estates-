@@ -61,6 +61,8 @@ const NAMES = { nri: "NRI", huf: "HUF", upi: "UPI", kyc: "KYC", gst: "GST", eb: 
 export const label = (s) => { if (s == null || s === "") return "-"; const t = String(s); if (NAMES[t]) return NAMES[t]; const w = t.replace(/_/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
 export const options = (list) => list.map((v) => (typeof v === "string" ? { value: v, label: label(v) } : Array.isArray(v) ? { value: v[0], label: v[1] } : v));
 export const plural = (n, one, many = `${one}s`) => `${num(n)} ${Number(n) === 1 ? one : many}`;
+/** 1st, 2nd, 5th, 21st */
+export const nth = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th"}`;
 export const initials = (name) => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 export const phoneText = (p) => { const m = /^\+91(\d{5})(\d{5})$/.exec(p || ""); return m ? `+91\u00a0${m[1]}\u00a0${m[2]}` : p || "-"; };
 

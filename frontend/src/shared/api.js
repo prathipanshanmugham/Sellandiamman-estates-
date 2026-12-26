@@ -99,13 +99,36 @@ export const put = (path, body = {}, options) => request("PUT", path, { body, ..
 export const patch = (path, body = {}, options) => request("PATCH", path, { body, ...options });
 export const del = (path, options) => request("DELETE", path, { ...options });
 
+const BIG = 1.2e6; // bytes
+const SIDE = 2560; // pixels
+/** Phone photos are often 5 to 12 MB. They are made smaller before they are sent: the same to the eye, and many times faster. */
+async function shrink(file) {
+  const kind = file instanceof File ? file.type || "" : "";
+  const heic = /hei[cf]$/.test(kind);
+  if (!heic && !(/^image\/(jpeg|png|webp)$/.test(kind) && file.size > BIG)) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((done) => { c.toBlob(done, "image/jpeg", 0.86); });
+    return blob && (heic || blob.size < file.size) ? new File([blob], `${file.name.replace(/\.\w+$/, "")}.jpg`, { type: "image/jpeg" }) : file;
+  } catch { return file; } finally { URL.revokeObjectURL(url); }
+}
+
 /** Sends files, however long it takes. fields: {file, files: [..], ...text}; onProgress gets 0..1. */
 export async function upload(path, fields, { onProgress, once } = {}) {
   const form = new FormData();
-  Object.entries(fields).forEach(([k, v]) => {
-    if (v == null || v === "") return;
-    (Array.isArray(v) ? v : [v]).forEach((x) => form.append(k, x));
-  });
+  for (const [k, v] of Object.entries(fields)) {
+    if (v == null || v === "") continue;
+    for (const x of Array.isArray(v) ? v : [v]) form.append(k, await shrink(x)); // eslint-disable-line no-await-in-loop -- one photo at a time, phones have little memory
+  }
   if (IS_DEMO) return check(await transport("POST", path, { body: form, headers: headers(once) }), path);
   const reply = await new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();

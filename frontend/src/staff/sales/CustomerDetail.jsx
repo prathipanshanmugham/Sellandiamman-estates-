@@ -7,7 +7,7 @@ import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
 import { Link } from "react-router-dom";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { LoginsPanel } from "../parts/Logins";
 import { customerBody, customerFields } from "./Customers";

@@ -5,7 +5,8 @@ import { inr, inrShort, plural, today } from "../../shared/format";
 import { useGet, useListPage, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { DataTable, Filters, Kpi, Kpis, PageHeader, SearchBox, Tabs } from "../../shared/view";
-import { CoverPick, investorFields, KINDS, KycBadge, pct, projectFields, ProjectBadge, PROJECT_KINDS, word } from "./investing";
+import { pct, PROJECT_KINDS, word } from "../../shared/projects";
+import { CoverPick, investorFields, KINDS, KycBadge, projectFields, ProjectBadge } from "./investing";
 
 export default function Investors() {
   const nav = useNavigate();

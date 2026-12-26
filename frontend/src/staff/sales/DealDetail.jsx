@@ -8,7 +8,7 @@ import { fmtDate, fmtDateTime, inr, label, phoneText, today } from "../../shared
 import { useDebounced, useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, Do, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { OPEN } from "./Deals";
 

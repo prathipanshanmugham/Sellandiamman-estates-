@@ -8,7 +8,8 @@ import { useFilters, useGet, useListPage } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { DataTable, Do, Filters, Kpi, Kpis, Load, Modal, More, PageHeader, Pick, SearchBox, Tabs } from "../../shared/view";
 import { useCounts } from "../Layout";
-import { OwnerStatement, PayoutBadge } from "../parts/Statement";
+import { PayoutBadge } from "../../shared/statement";
+import { OwnerStatement } from "../parts/Statement";
 
 const MonthBox = ({ value, onChange }) => <input type="month" className="inp sm:!w-auto" value={value} max={thisMonth()} onChange={(e) => e.target.value && onChange(e.target.value)} aria-label="Month" data-testid="statements-month" />;
 

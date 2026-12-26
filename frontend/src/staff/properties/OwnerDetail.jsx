@@ -6,10 +6,11 @@ import { addMonths, fmtDate, fmtMonth, inr, label, phoneText, thisMonth } from "
 import { useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, Facts, Line, Load, More, PageHeader, Section } from "../../shared/view";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { LoginsPanel } from "../parts/Logins";
-import { OwnerStatement, PayoutBadge } from "../parts/Statement";
+import { PayoutBadge } from "../../shared/statement";
+import { OwnerStatement } from "../parts/Statement";
 import { STATUS } from "./choices";
 import { OWNER_KIND, ownerFields } from "./Owners";
 

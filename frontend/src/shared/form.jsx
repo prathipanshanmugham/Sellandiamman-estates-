@@ -71,7 +71,8 @@ export function Finder({ id, kind, value, text, onChange, params, only, required
 }
 
 // ---------- One field ----------
-/** f: {name, label, type, required, options, hint, full, when(v), min, max, step, rows, placeholder, kind, text, params, only, readOnly, prefix} */
+const option = (o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>;
+/** f: {name, label, type, required, options (a choice may have a group), hint, full, when(v), min, max, step, rows, placeholder, kind, text, params, only, readOnly, prefix} */
 export function Field({ f, value, onChange, values }) {
   const auto = useId();
   const id = `fld-${f.name}-${auto}`;
@@ -98,7 +99,7 @@ export function Field({ f, value, onChange, values }) {
     el = (
       <select {...base} value={known ? value : ""} onChange={(e) => onChange(e.target.value)}>
         {!known || !f.required ? <option value="" disabled={f.required}>{f.empty || (f.required ? "Choose…" : "Not set")}</option> : null}
-        {all.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+        {all.some((o) => o.group) ? [...new Set(all.map((o) => o.group))].map((g) => <optgroup key={g} label={g}>{all.filter((o) => o.group === g).map(option)}</optgroup>) : all.map(option)}
       </select>
     );
   } else if (f.type === "textarea") el = <textarea rows={f.rows || 3} {...base} maxLength={f.max} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;

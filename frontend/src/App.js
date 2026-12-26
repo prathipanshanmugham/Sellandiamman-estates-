@@ -5,7 +5,7 @@ import { DemoLayer } from "@demo";
 import { IS_DEMO } from "./shared/base";
 import { DialogProvider } from "./shared/dialogs";
 import { page, RouteFault } from "./shared/errors";
-import { AuthProvider, Gate, SignedIn, Staff } from "./shared/session";
+import { AuthProvider, Gate, Portal, PORTALS, SignedIn, Staff } from "./shared/session";
 import { Missing, Waiting } from "./shared/view";
 
 // Every page is its own small file, loaded when it is opened.
@@ -73,6 +73,25 @@ const STAFF = [
 ];
 const Todo = at(() => import("./staff/today/Todo"));
 
+// The customer portals: one frame, one set of pages for requests, papers and the account
+const PortalFrame = at(() => import("./portal/Frame"));
+const RequestPage = at(() => import("./portal/Requests"), "RequestPage");
+const Account = at(() => import("./portal/Account"));
+const words = () => import("./portal/pages");
+const PORTAL = {
+  tenant: [["", at(() => import("./portal/tenant/Home"))], ["rent", at(() => import("./portal/tenant/Rent"))], ["bills", at(() => import("./portal/tenant/Bills"))], ["requests", at(words, "TenantRequests")], ["documents", at(words, "TenantDocuments")]],
+  owner: [["", at(() => import("./portal/owner/Home"))], ["rent", at(() => import("./portal/owner/Rent"))], ["statements", at(() => import("./portal/owner/Statements"))], ["bills", at(() => import("./portal/owner/Bills"))], ["stays", at(() => import("./portal/owner/Stays"))], ["requests", at(() => import("./portal/owner/Requests"))], ["documents", at(words, "OwnerDocuments")]],
+  buyer: [["", at(() => import("./portal/buyer/Home"))], ["requests", at(words, "BuyerRequests")], ["documents", at(words, "BuyerDocuments")]],
+  investor: [["", at(() => import("./portal/investor/Home"))], ["holdings/:id", at(() => import("./portal/investor/Holding"))], ["payouts", at(() => import("./portal/investor/Payouts"))], ["updates", at(() => import("./portal/investor/Updates"))], ["requests", at(words, "InvestorRequests")], ["documents", at(() => import("./portal/investor/Papers"))]],
+};
+const portal = (kind) => ({
+  path: `/${kind}`, element: <Portal role={kind}><PortalFrame kind={kind} /></Portal>, children: [
+    ...PORTAL[kind].map(([path, Page]) => (path ? { path, element: <Page /> } : { index: true, element: <Page /> })),
+    { path: "requests/:id", element: <RequestPage base={`/${kind}/requests`} /> }, { path: "account", element: <Account /> },
+    { path: "*", element: <Missing what="This page" back={`/${kind}`} backLabel="Home" /> },
+  ],
+});
+
 function Frame() {
   return (
     <AuthProvider><DialogProvider>
@@ -99,6 +118,7 @@ const routes = [{
       { path: "inv-projects/:id", element: <Moved to={(p) => `/erp/investors/projects/${p.id}`} /> },
       { path: "*", element: <Missing what="This page" back="/erp" backLabel="Back to the to-do list" /> },
     ] },
+    ...Object.keys(PORTALS).map(portal),
     { path: "*", element: <Missing what="This page" back="/" backLabel="Home" /> },
   ],
 }];

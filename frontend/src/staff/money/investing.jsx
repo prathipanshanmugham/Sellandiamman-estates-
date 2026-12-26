@@ -2,15 +2,11 @@
 import { post } from "../../shared/api";
 import { FormDialog } from "../../shared/form";
 import { inr, options, payOptions, today } from "../../shared/format";
+import { PROJECT_KINDS, PROJECT_STATUS, word } from "../../shared/projects";
 import { Badge } from "../../shared/view";
 import { PhotoPick } from "../website/parts";
 
-export const pct = (v) => (v == null ? "-" : `${Math.round(v * 10) / 10}%`);
 export const KINDS = options([["individual", "One person"], ["huf", "HUF"], ["company", "Company or LLP"], ["nri", "NRI"], ["trust", "Trust"]]);
-export const PROJECT_KINDS = options([["rental_income", "Rental income"], ["commercial_lease", "Commercial lease"], ["short_stay", "Short stays"], ["land_bank", "Land"], ["development", "Building project"]]);
-export const PROJECT_STATUS = options([["open", "Taking money"], ["funded", "Fully funded"], ["operating", "Running"], ["exiting", "Being sold"], ["exited", "Closed"]]);
-export const PAYOUTS = options([["rental_income", "Rental income"], ["profit_share", "Share of profit"], ["interest", "Interest"], ["capital_return", "Capital given back"]]);
-export const word = (list, v) => list.find((x) => x.value === v)?.label || v;
 export const KycBadge = ({ i }) => <Badge v={i.kyc_status} tone={i.kyc_status === "verified" ? "green" : i.kyc_status === "rejected" ? "red" : "amber"} text={{ verified: "KYC done", rejected: "KYC refused" }[i.kyc_status] || "KYC to do"} />;
 export const ProjectBadge = ({ p }) => <Badge v={p.status} tone={{ open: "blue", funded: "green", operating: "green", exiting: "amber" }[p.status] || "grey"} text={word(PROJECT_STATUS, p.status)} />;
 

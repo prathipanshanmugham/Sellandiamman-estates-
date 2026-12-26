@@ -8,7 +8,7 @@ import { useAuth } from "../../shared/session";
 import { PRIORITY, priorityText, Reply, Stars, Talk, TicketBadge, TicketFiles, TypePicker } from "../../shared/tickets";
 import { Do, Facts, Line, Load, More, PageHeader, Section } from "../../shared/view";
 import { useCounts } from "../Layout";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { JobBadge, PAYER } from "./Repairs";
 
 const ACTIVE = ["open", "acknowledged", "in_progress", "on_hold"];
@@ -56,7 +56,7 @@ function Desk({ id }) {
           <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-4 sm:space-y-6">
               <Section title="Conversation">
-                {t.description && <p className="mb-4 whitespace-pre-line rounded-sm bg-slate-50 p-3 text-sm text-slate-800">{t.description}</p>}
+                {t.description && !t.messages.some((m) => m.text === t.description) && <p className="mb-4 whitespace-pre-line rounded-sm bg-slate-50 p-3 text-sm text-slate-800">{t.description}</p>}
                 <Talk messages={t.messages} staff /><TicketFiles files={t.files} link={(f) => `/documents/${f.id}/link`} />
                 {w && t.status !== "cancelled" && <Reply path={`/tickets/${id}`} to={t.raised_by?.name || "the customer"} notes onSent={reload} />}
               </Section>

@@ -7,10 +7,11 @@ import { fmtDate, inr, inrShort, options, phoneText, today } from "../../shared/
 import { useGet } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, DataTable, Facts, Kpi, Kpis, Load, More, PageHeader, Section, Waiting } from "../../shared/view";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { LoginsPanel } from "../parts/Logins";
-import { investorFields, KINDS, KycBadge, MoneyIn, PAYOUTS, pct, word } from "./investing";
+import { PAYOUTS, pct, word } from "../../shared/projects";
+import { investorFields, KINDS, KycBadge, MoneyIn } from "./investing";
 
 const ValueChart = lazy(() => import("../../shared/ValueChart"));
 const yearStart = () => { const t = today(); return `${Number(t.slice(0, 4)) - (t.slice(5, 7) < "04" ? 1 : 0)}-04-01`; };

@@ -4,13 +4,13 @@ import { FileDown } from "lucide-react";
 import { del, openFile, patch, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { FormDialog, staffFor, useWindow } from "../../shared/form";
-import { addDays, fmtDate, fmtDateTime, fmtMonth, inr, label, options, payMethod, payOptions, phoneText, shiftMonths, thisMonth, today } from "../../shared/format";
+import { addDays, fmtDate, fmtDateTime, fmtMonth, inr, label, nth, options, payMethod, payOptions, phoneText, shiftMonths, thisMonth, today } from "../../shared/format";
 import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { Badge, DataTable, Facts, History, Kpi, Kpis, Line, Load, More, PageHeader, Section } from "../../shared/view";
 import { useCounts } from "../Layout";
 import { AgreementsPanel } from "../parts/Agreements";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { LoginsPanel } from "../parts/Logins";
 import { LeaseBadge, TYPES } from "./Leases";
@@ -103,7 +103,7 @@ function Lease({ id }) {
             </div>
             <div className="min-w-0 space-y-4 sm:space-y-6">
               <Section title="The lease">
-                <Facts cols="grid-cols-2" items={[["Rent", `${inr(l.rent)}, by the ${l.due_day}.`], ["Goes up", l.escalation_pct ? `${l.escalation_pct}% every ${l.escalation_every_months} months` : "No"], ["Kind", TYPES.find((t) => t.value === l.lease_type)?.label], ["Our fee", `${l.mgmt_fee_pct}% of the rent`], ["Manager", people.find((p) => p.id === l.manager_id)?.name], ["Mobile", phoneText(l.tenant_phone)], l.deal_id && can("deals") && ["Came from", <Link key="d" className="underline" to={`/erp/deals/${l.deal_id}`}>The deal</Link>], l.owner_id && can("owners") && ["Owner", <Link key="o" className="underline" to={`/erp/owners/${l.owner_id}`}>Open the owner</Link>], l.ended_reason && ["Ended because", l.ended_reason]]} />
+                <Facts cols="grid-cols-2" items={[["Rent", `${inr(l.rent)}, by the ${nth(l.due_day)}`], ["Goes up", l.escalation_pct ? `${l.escalation_pct}% every ${l.escalation_every_months} months` : "No"], ["Kind", TYPES.find((t) => t.value === l.lease_type)?.label], ["Our fee", `${l.mgmt_fee_pct}% of the rent`], ["Manager", people.find((p) => p.id === l.manager_id)?.name], ["Mobile", phoneText(l.tenant_phone)], l.deal_id && can("deals") && ["Came from", <Link key="d" className="underline" to={`/erp/deals/${l.deal_id}`}>The deal</Link>], l.owner_id && can("owners") && ["Owner", <Link key="o" className="underline" to={`/erp/owners/${l.owner_id}`}>Open the owner</Link>], l.ended_reason && ["Ended because", l.ended_reason]]} />
                 {l.notes && <p className="mt-4 whitespace-pre-line border-t border-slate-100 pt-3 text-sm text-slate-700">{l.notes}</p>}
                 {l.terms.length > 0 && <div className="mt-4 border-t border-slate-100 pt-3"><p className="mb-1 text-xs text-slate-500">Earlier terms</p>{l.terms.map((t) => <p key={t.start_date} className="text-sm text-slate-700">{fmtDate(t.start_date)} to {fmtDate(t.end_date)}: {inr(t.rent)}</p>)}</div>}
               </Section>

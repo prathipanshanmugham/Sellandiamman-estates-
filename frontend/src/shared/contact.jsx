@@ -1,5 +1,5 @@
 import { Mail, MessageCircle, Phone } from "lucide-react";
-import { telLink, waLink } from "../../shared/links";
+import { telLink, waLink } from "./links";
 
 /** Call, WhatsApp and email, as buttons in a record's heading. */
 export function ContactButtons({ phone, email, text }) {

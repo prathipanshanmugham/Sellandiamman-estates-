@@ -12,7 +12,7 @@ import { useAuth } from "../../shared/session";
 import { Badge, Do, Facts, History, Line, Load, More, PageHeader, Section } from "../../shared/view";
 import { useCounts } from "../Layout";
 import { DEAL_TYPES, LOST, OPEN_STAGES, VISIT_TIMES } from "../parts/choices";
-import { ContactButtons } from "../parts/Contact";
+import { ContactButtons } from "../../shared/contact";
 import { DocsPanel } from "../parts/Documents";
 import { leadFields } from "./Leads";
 

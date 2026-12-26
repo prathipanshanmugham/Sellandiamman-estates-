@@ -2,15 +2,14 @@ import { Link, useParams } from "react-router-dom";
 import { patch, post } from "../../shared/api";
 import { act, useDialog } from "../../shared/dialogs";
 import { FormDialog, useWindow } from "../../shared/form";
-import { fmtDate, fmtDateTime, inr, inrShort, options, plural, today } from "../../shared/format";
+import { fmtDate, fmtDateTime, inr, inrShort, plural, today } from "../../shared/format";
 import { photo } from "../../shared/links";
 import { useGet, useShared } from "../../shared/load";
 import { useAuth } from "../../shared/session";
 import { DataTable, Facts, Kpi, Kpis, Line, Load, More, PageHeader, Section } from "../../shared/view";
 import { DocsPanel } from "../parts/Documents";
-import { CoverPick, MoneyIn, PAYOUTS, pct, projectFields, ProjectBadge, PROJECT_KINDS, word } from "./investing";
-
-const BASIS = options([["internal", "Our estimate"], ["valuer", "Registered valuer"], ["sale_offer", "An offer we got"], ["guideline", "Guideline value"]]);
+import { BASIS, PAYOUTS, pct, PROJECT_KINDS, word } from "../../shared/projects";
+import { CoverPick, MoneyIn, projectFields, ProjectBadge } from "./investing";
 
 /** How a payout is shared: by the money each one has in the project on that day. */
 function Split({ list, v }) {
