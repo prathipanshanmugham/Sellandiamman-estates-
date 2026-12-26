@@ -36,7 +36,7 @@ export function DocsPanel({ kind, id, title = "Documents", note, className }) {
         <li key={d.id} className="flex items-start gap-3 py-2.5">
           <FileText size={17} className="mt-0.5 shrink-0 text-slate-400" />
           <div className="min-w-0 flex-1">
-            {d.can_open ? <Do className="tap text-left text-sm font-medium text-slate-900 hover:underline" onClick={() => openDoc(d)}><span className="break-all">{d.original_name}</span></Do> : <span className="break-all text-sm font-medium text-slate-700">{d.original_name}</span>}
+            {d.can_open ? <Do className="tap text-left text-sm font-medium text-slate-900 hover:underline" onClick={() => openDoc(d)}><span className="[overflow-wrap:anywhere]">{d.original_name}</span></Do> : <span className="[overflow-wrap:anywhere] text-sm font-medium text-slate-700">{d.original_name}</span>}
             <p className="text-xs text-slate-500">{label(d.doc_type)}{d.version > 1 ? ` · version ${d.version}` : ""} · {d.uploaded_by_name || "The app"}, {fmtDate(d.created_at)}{d.expiry_date && <> · {docExpiry(d)}</>}{!d.can_open && " · opens only for people who approve KYC"}</p>
             {w && d.doc_type !== "kyc" && share.length > 0 && <div className="mt-1 flex flex-wrap gap-x-4">{share.map((who) => <label key={who} className="tap flex items-center gap-1.5 text-xs text-slate-700"><input type="checkbox" checked={!!d[`share_with_${who}`]} onChange={(e) => setShare(d, who, e.target.checked)} data-testid={`share-${who}-${d.id}`} />The {who} can see it</label>)}</div>}
           </div>

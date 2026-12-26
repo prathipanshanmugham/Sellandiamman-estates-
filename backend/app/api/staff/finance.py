@@ -264,7 +264,7 @@ async def new_expense(body: ExpenseIn, user=Depends(require("finance", "w"))):
          "owner_id": owner_id if body.paid_from == "owner_funds" else body.owner_id, "branch_id": branch or home_branch(user) or await head_office_id(),
          "statement_id": None, "by": user["id"], "by_name": user["name"], "created_at": now_iso()}
     await db.expenses.insert_one(dict(e))
-    party, text = body.vendor or owner_id, f"{body.category}: {body.description}"
+    party, text = body.vendor or owner_id, f"{body.category.replace('_', ' ').capitalize()}: {body.description}"
     if body.paid_from == "owner_funds":
         await post_ledger("owner_funds", "out", amount + gst, "expense", e["id"], text, user, owner_id, f"expense:{body.category}", e["branch_id"])
     else:

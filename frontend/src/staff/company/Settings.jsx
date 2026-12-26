@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
 import { del, put, upload } from "../../shared/api";
 import { act } from "../../shared/dialogs";
 import { clean, Fields, FormError, useForm } from "../../shared/form";
 import { plural } from "../../shared/format";
 import { photo } from "../../shared/links";
-import { forget, useFilters, useGet, useShared } from "../../shared/load";
+import { forget, useFilters, useGet, useMedia, useShared } from "../../shared/load";
 import { PORTALS, useAuth } from "../../shared/session";
 import { Do, Load, PageHeader, Section, Tabs } from "../../shared/view";
 
@@ -37,6 +37,7 @@ function Part({ title, note, fields, initial, w, body = (v) => v, testid, childr
 
 function Ready() {
   const g = useGet("/system/status");
+  const wide = useMedia("(min-width: 768px)");
   const s = g.data;
   if (!s) return null;
   const items = [[!s.contact_placeholder, "Real phone, email and office address", "Company"], [s.whatsapp, "WhatsApp number for the enquiry buttons", "Company"], [s.rera, "TNRERA agent registration number", "Company"], [s.rent_account, "Account that tenants pay their rent into", "Money"],
@@ -45,10 +46,11 @@ function Ready() {
   const left = items.filter(([ok]) => !ok);
   if (!left.length) return null;
   return (
-    <Section title={`Before going live: ${items.length - left.length} of ${items.length} done`} testid="golive-checklist" className="mb-4 sm:mb-6">
-      <ul className="grid gap-2.5 md:grid-cols-2">{left.map(([, text, where]) => <li key={text} className="flex items-start gap-2 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" /><span><span className="font-medium text-slate-900">{text}</span><span className="block text-xs text-slate-500">{where}</span></span></li>)}</ul>
-      <p className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500"><CheckCircle2 size={14} className="shrink-0 text-emerald-700" />Done: {items.filter(([ok]) => ok).map(([, t]) => t.toLowerCase()).join(", ") || "nothing yet"}</p>
-    </Section>
+    <details className="panel group mb-4 sm:mb-6" data-testid="golive-checklist" open={wide}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-5 [&::-webkit-details-marker]:hidden"><span className="font-heading text-base font-semibold text-slate-900">Before going live: {items.length - left.length} of {items.length} done</span><ChevronDown size={18} className="shrink-0 text-slate-500 transition-transform group-open:rotate-180" /></summary>
+      <div className="px-4 pb-4 sm:px-5 sm:pb-5"><ul className="grid gap-2.5 md:grid-cols-2">{left.map(([, text, where]) => <li key={text} className="flex items-start gap-2 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" /><span><span className="font-medium text-slate-900">{text}</span><span className="block text-xs text-slate-500">{where}</span></span></li>)}</ul>
+      <p className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500"><CheckCircle2 size={14} className="shrink-0 text-emerald-700" />Done: {items.filter(([ok]) => ok).map(([, t]) => t.toLowerCase()).join(", ") || "nothing yet"}</p></div>
+    </details>
   );
 }
 

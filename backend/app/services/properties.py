@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 
 from app.core.access import can
-from app.core.clock import now_iso, today_str
+from app.core.clock import now_iso, say_day, today_str
 from app.core.db import db
 from app.core.files import preview_link
 from app.domain.listings import PROPERTY_FLOW, comparable
@@ -64,9 +64,9 @@ async def off_the_website(p, action, by="System", status="ready_to_market"):
     return await save(p, {"status": status}, {"by": by, "action": action})
 
 
-async def follow_deal(pid, changes, only_from=None):
+async def follow_deal(pid, changes, only_from=None, closed_as=None):
     """The listing follows its deal or lease (under offer, back on the market, sold, let, empty again)."""
-    f = {"id": pid, **({"status": only_from} if only_from else {})}
+    f = {"id": pid, **({"status": only_from} if only_from else {}), **({"closed_as": {"$in": closed_as}} if closed_as else {})}
     r = await db.properties.update_one(f, {"$set": {**changes, "updated_at": now_iso()}})
     if r.modified_count:
         catalogue.changed()
@@ -77,17 +77,17 @@ async def blockers(p):
     """What is still missing before this listing can go on the website, in plain words."""
     out, v, a = [], p.get("verification") or {}, p.get("authorization") or {}
     if v.get("status") != "verified":
-        out.append("Ownership verification is required before publishing")
+        out.append("Check the ownership papers")
     if not a.get("marketing_authorized") or not a.get("expiry") or a["expiry"] < today_str():
-        out.append("A valid, unexpired marketing authorisation is required before publishing")
+        out.append("Get the owner's permission to advertise it, with the date until which it holds")
     if not (p.get("title") or "").strip() or not (p.get("description_public") or "").strip():
-        out.append("Public title and description are required before publishing")
+        out.append("Write a title and a description for the website")
     if not p.get("price") and not p.get("price_on_request"):
-        out.append("Enter the price, or tick 'Price on request'")
+        out.append("Enter the price, or tick “Price on request”")
     if p.get("transaction") in LET:
         lease = await db.leases.find_one({"property_id": p["id"], "status": "active"}, {"_id": 0, "code": 1, "end_date": 1})
         if lease:
-            out.append(f"This home is let ({lease['code']}, until {lease['end_date']}). End the lease first")
+            out.append(f"End the lease first: it is let until {say_day(lease['end_date'])} ({lease['code']})")
     return out
 
 

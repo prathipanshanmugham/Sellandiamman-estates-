@@ -15,7 +15,7 @@ function PayTo({ to }) {
   const copy = async (v) => { if (await copyText(v)) toast.success("Copied"); };
   const rows = [["UPI", to.upi_id], ["Name", to.account_name], ["Bank", to.bank_name], ["Account", to.account_no], ["IFSC", to.ifsc]].filter((r) => r[1]);
   if (!to.upi_id && !to.account_no) return <p className="text-sm text-slate-700">Pay at our office, or ask us for the account.</p>;
-  return <div className="divide-y divide-slate-100 rounded-sm border border-slate-200 px-3">{rows.map(([k, v]) => <div key={k} className="flex items-center justify-between gap-3 py-1 text-sm"><span className="text-slate-500">{k}</span><span className="flex min-w-0 items-center gap-1 font-medium"><span className="break-all">{v}</span><button type="button" className="shrink-0 rounded-sm p-2 text-slate-500 hover:bg-slate-100" onClick={() => copy(v)} aria-label={`Copy ${k}`}><Copy size={14} /></button></span></div>)}</div>;
+  return <div className="divide-y divide-slate-100 rounded-sm border border-slate-200 px-3">{rows.map(([k, v]) => <div key={k} className="flex items-center justify-between gap-3 py-1 text-sm"><span className="text-slate-500">{k}</span><span className="flex min-w-0 items-center gap-1 font-medium"><span className="text-right [overflow-wrap:anywhere]">{v}</span><button type="button" className="shrink-0 rounded-sm p-2 text-slate-500 hover:bg-slate-100" onClick={() => copy(v)} aria-label={`Copy ${k}`}><Copy size={14} /></button></span></div>)}</div>;
 }
 
 function PayWindow({ target, onClose, onPaid }) {

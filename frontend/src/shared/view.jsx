@@ -78,8 +78,10 @@ export function Kpi({ title, value, hint, testid, to, tone }) {
   return to ? <Link to={to} className={cls} data-testid={testid}>{body}</Link> : <div className={cls} data-testid={testid}>{body}</div>;
 }
 export const Kpis = ({ children, cols = "grid-cols-2 lg:grid-cols-4" }) => <div className={`mb-4 grid gap-2 sm:mb-6 sm:gap-3 ${cols}`}>{children}</div>;
+/** An email address breaks before the @ when it does not fit in one line. */
+const soft = (v) => { const m = typeof v === "string" && /^([^\s@]+)(@[^\s@]+)$/.exec(v); return m ? <>{m[1]}<wbr />{m[2]}</> : v; };
 export function Facts({ items, cols = "grid-cols-2 sm:grid-cols-3" }) {
-  return <dl className={`facts grid gap-x-6 gap-y-3 ${cols}`}>{items.filter((x) => x && x[1] !== undefined).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-slate-800">{v === null || v === "" ? "-" : v}</dd></div>)}</dl>;
+  return <dl className={`facts grid gap-x-6 gap-y-3 ${cols}`}>{items.filter((x) => x && x[1] !== undefined).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-slate-800">{v === null || v === "" ? "-" : soft(v)}</dd></div>)}</dl>;
 }
 
 // ---------- Tables ----------

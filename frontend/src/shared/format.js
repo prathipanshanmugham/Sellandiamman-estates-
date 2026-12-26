@@ -56,7 +56,7 @@ export const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "") && s > "1900" &&
 const NAMES = { nri: "NRI", huf: "HUF", upi: "UPI", kyc: "KYC", gst: "GST", eb: "EB", id: "ID", ai: "AI", pan: "PAN", mfa: "2-step sign-in", cms: "Website", ceo: "CEO", shortstay: "Short stays",
   pending_manual_transfer: "To be paid", in_next_statement: "In the next statement", in_statement: "In a statement", carried_forward: "Carried forward", nothing_due: "Nothing due",
   partly_paid: "Partly paid", partially_paid: "Partly paid", no_show: "No-show", owner_funds: "Owners' money", commission_payable: "Shares to pay", shortstay_owner: "Owners' stay money",
-  under_offer: "Under offer", ready_to_market: "Ready to publish", verification_pending: "To be verified", per_sqft: "per sq.ft", booking_com: "Booking.com", makemytrip: "MakeMyTrip", airbnb: "Airbnb" };
+  under_offer: "Under offer", ready_to_market: "Ready to publish", verification_pending: "To be verified", per_sqft: "per sq.ft", booking_com: "Booking.com", makemytrip: "MakeMyTrip", airbnb: "Airbnb", whatsapp: "WhatsApp", google_ads: "Google Ads" };
 /** "partly_paid" -> "Partly paid" */
 export const label = (s) => { if (s == null || s === "") return "-"; const t = String(s); if (NAMES[t]) return NAMES[t]; const w = t.replace(/_/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
 export const options = (list) => list.map((v) => (typeof v === "string" ? { value: v, label: label(v) } : Array.isArray(v) ? { value: v[0], label: v[1] } : v));

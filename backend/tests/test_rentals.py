@@ -161,6 +161,13 @@ class TestRenewAndEnd:
         assert now["status"] == "ended" and len(now["schedule"]) == 1 and now["schedule"][0]["amount"] == round(31000 * 10 / days)
         assert admin().post(f"{API}/leases/{ls['id']}/terminate", json={"reason": "Again"}).status_code == 422
         assert ok(admin().get(f"{API}/properties/{ls['property_id']}"))["occupancy"] == "vacant"
+        home = make_property("rent", 9000)
+        publish(home["id"])
+        let = make_lease(prop=home, rent=9000)
+        state = lambda: [ok(admin().get(f"{API}/properties/{home['id']}"))[k] for k in ("status", "occupancy", "closed_as")]  # noqa: E731
+        assert state() == ["closed", "occupied", "rented"]
+        ok(admin().post(f"{API}/leases/{let['id']}/terminate", json={"reason": "TEST"}))
+        assert state() == ["ready_to_market", "vacant", None], "an empty home waits to be published again"
         assert pay_rent(ls["id"], 1000).status_code == 200, "what is owed can still be collected"
 
     def test_lists_tell_what_needs_attention(self):

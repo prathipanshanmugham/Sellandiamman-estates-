@@ -339,6 +339,7 @@ async def terminate(lid: str, body: EndIn, user=Depends(require("leases", "w")))
     other = await db.leases.find_one({"property_id": lease["property_id"], "status": "active", "id": {"$ne": lid}}, {"_id": 0, "id": 1})
     if not other:
         await follow_deal(lease["property_id"], {"occupancy": "vacant"})
+        await follow_deal(lease["property_id"], {"status": "ready_to_market", "closed_as": None}, only_from="closed", closed_as=["rented", "leased"])
     await audit(user, "lease_ended", "leases", lid, {"on": end, "reason": body.reason})
     after = await lease_or_404(lid, user)
     return {"ok": True, "end_date": end, **rent_position(after["schedule"], today), "deposit_held": after.get("deposit_held") or 0}

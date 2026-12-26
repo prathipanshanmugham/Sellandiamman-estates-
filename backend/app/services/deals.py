@@ -115,7 +115,7 @@ async def pay_split(d, index, reference, day, user):
         "$push": {"history": event(user, f"{rupees(s['amount'])} paid to {s['party']}, ref {reference}")}})
     if not r.modified_count:
         raise HTTPException(409, "This share was already paid")
-    text = f"{s['kind'].replace('_', ' ')} share paid to {s['party']} ({d['code']}), ref {reference}"
+    text = f"Share of the commission paid to {s['party']} ({d['code']}), ref {reference}"
     await post_ledger("commission_payable", "out", s["amount"], "deal", d["id"], text, user, s["party"], branch_id=d.get("branch_id"))
     await post_ledger("company", "out", s["amount"], "deal", d["id"], text, user, s["party"], "expense:commission_shared", d.get("branch_id"))
     await audit(user, "commission_share_paid", "deals", d["id"], {"party": s["party"], "amount": s["amount"], "reference": reference})
@@ -139,7 +139,7 @@ async def close_deal(d, user):
         if not r.modified_count:
             raise HTTPException(409, "This deal is already closed")
     for s in c.get("splits", []):
-        await post_ledger("commission_payable", "in", s["amount"], "deal", d["id"], f"{s['kind'].replace('_', ' ')} share due to {s['party']} ({d['code']})",
+        await post_ledger("commission_payable", "in", s["amount"], "deal", d["id"], f"To be paid to {s['party']} ({d['code']})",
                           user, s["party"], branch_id=d.get("branch_id"))
     await follow_deal(d["property_id"], {"status": "closed", "closed_as": CLOSED_AS[d["deal_type"]]})
     await _move_lead(d, "won", user)
